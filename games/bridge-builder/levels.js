@@ -40,14 +40,14 @@ export const LEVELS = [
     left: [15, 10], right: [25, 10],
     budget: 2600, stars: [2200, 1950],
     vehicles: ['car'],
-    tip: 'Drag from a dot to build. Road for the car to drive on, wood to hold it up.',
+    tip: 'Drag from a dot to build. Let go anywhere to make a new dot. Pinch to zoom.',
   }),
   make({
     name: 'Two Cars',
     left: [13, 10], right: [27, 10],
     budget: 3500, stars: [3000, 2700],
     vehicles: ['car', 'car'],
-    tip: 'Triangles are strong! Squares wobble.',
+    tip: 'Triangles are strong! Squares wobble. Use Delete to take beams away.',
   }),
   make({
     name: 'Van Day',

@@ -69,8 +69,26 @@ export function mount(stage) {
     const B = bounds(level || LEVELS[0]);
     const w = view.width, h = view.height - top - bot;
     const s = Math.min(w / (B.x1 - B.x0), h / (B.y1 - B.y0));
-    return { s, ox: (w - (B.x1 - B.x0) * s) / 2, oy: top + (h - (B.y1 - B.y0) * s) / 2, vx0: B.x0, vy1: B.y1 };
+    const ox = (w - (B.x1 - B.x0) * s) / 2, oy = top + (h - (B.y1 - B.y0) * s) / 2;
+    // zoom: everything is scaled by cam.z, then slid by cam.x / cam.y (screen pixels)
+    return { s: s * cam.z, ox: ox * cam.z + cam.x, oy: oy * cam.z + cam.y, vx0: B.x0, vy1: B.y1 };
   }
+  const cam = { z: 1, x: 0, y: 0 };
+  function clampCam() {
+    cam.z = Math.max(1, Math.min(4, cam.z));
+    cam.x = Math.max(view.width * (1 - cam.z), Math.min(0, cam.x));
+    cam.y = Math.max(view.height * (1 - cam.z), Math.min(0, cam.y));
+    ui.querySelector('.bb-zoom .out')?.toggleAttribute('disabled', cam.z <= 1.001);
+  }
+  // zoom by k, keeping the screen point (mx, my) still
+  function zoomAt(k, mx, my) {
+    const z = Math.max(1, Math.min(4, cam.z * k));
+    cam.x = mx - z * (mx - cam.x) / cam.z;
+    cam.y = my - z * (my - cam.y) / cam.z;
+    cam.z = z;
+    clampCam();
+  }
+  function resetCam() { cam.z = 1; cam.x = 0; cam.y = 0; clampCam(); }
   const toScreen = (L, x, y) => [L.ox + (x - L.vx0) * L.s, L.oy + (L.vy1 - y) * L.s];
   const toWorld = (L, px, py) => [(px - L.ox) / L.s + L.vx0, L.vy1 - (py - L.oy) / L.s];
 
@@ -139,6 +157,7 @@ export function mount(stage) {
   // ---------- screens ----------
   function showMenu() {
     mode = 'menu';
+    resetCam();
     sim = null;
     const total = Object.values(stars).reduce((a, b) => a + b, 0);
     ui.innerHTML = `
@@ -170,6 +189,7 @@ export function mount(stage) {
     beams = (designs[i] || []).filter(b => MATERIALS[b.m] && level.materials.includes(b.m));
     history = [];
     if (!level.materials.includes(mat)) mat = 'road';
+    resetCam();
     tipShown = false;
     particles = [];
     enterBuild();
@@ -198,6 +218,13 @@ export function mount(stage) {
         ${level.materials.map((m, n) => `<button class="bb-mat ${m === mat ? 'on' : ''}" data-m="${m}">
           <i class="sw sw-${m}"></i><span class="nm">${MATERIALS[m].name}</span><small>${money(MATERIALS[m].cost)}/m</small>
         </button>`).join('')}
+        <button class="bb-mat bb-erase ${mat === 'erase' ? 'on' : ''}" data-m="erase">
+          <i class="sw">${icon('eraser')}</i><span class="nm">Delete</span><small>tap a beam</small>
+        </button>
+      </div>
+      <div class="bb-zoom">
+        <button class="ui-hud-btn bb-btn in" aria-label="Zoom in">${icon('plus')}</button>
+        <button class="ui-hud-btn bb-btn out" aria-label="Zoom out">${icon('minus')}</button>
       </div>
       <div class="bb-cars">${level.vehicles.map(v => `<span class="bb-car" style="--c:${VEHICLES[v].color}">${VEHICLES[v].name}</span>`).join('')}</div>
       <div class="bb-tip ${level.tip && !tipShown ? 'show' : ''}">${level.tip || ''}</div>
@@ -215,11 +242,14 @@ export function mount(stage) {
     };
     q('.bb-go').onclick = () => { sound.pop(); mode === 'build' ? test() : enterBuild(); };
     ui.querySelectorAll('.bb-mat').forEach(b => b.onclick = () => { sound.tok(); pickMat(b.dataset.m); });
+    q('.bb-zoom .in').onclick = () => { sound.tok(); zoomAt(1.5, view.width / 2, view.height / 2); };
+    q('.bb-zoom .out').onclick = () => { sound.tok(); cam.z <= 1.8 ? resetCam() : zoomAt(1 / 1.5, view.width / 2, view.height / 2); };
+    clampCam();
     updateHud();
   }
 
   function pickMat(m) {
-    if (!level.materials.includes(m)) return;
+    if (m !== 'erase' && !level.materials.includes(m)) return;
     mat = m;
     ui.querySelectorAll('.bb-mat').forEach(b => b.classList.toggle('on', b.dataset.m === m));
   }
@@ -316,32 +346,79 @@ export function mount(stage) {
   }
 
   // ---------- input ----------
-  function pointer(e) {
+  // one finger: build (from a dot), delete (Delete tool) or slide the view.
+  // two fingers: pinch to zoom and slide. Mouse wheel zooms too.
+  const touches = new Map();   // pointerId -> [x, y] on the canvas
+  let pinch = null;            // { d, mx, my }
+  let pan = null;              // { x, y }
+  let erasing = false;
+  function local(e) {
     const r = canvas.getBoundingClientRect();
-    return toWorld(layout(), e.clientX - r.left, e.clientY - r.top);
+    return [e.clientX - r.left, e.clientY - r.top];
   }
-  const pickRadius = () => Math.max(0.7, 26 / layout().s);
+  function pointer(e) {
+    const [x, y] = local(e);
+    return toWorld(layout(), x, y);
+  }
+  const pickRadius = () => Math.max(0.35, 26 / layout().s);
+  function pinchInfo() {
+    const [a, b] = [...touches.values()];
+    return { d: Math.hypot(a[0] - b[0], a[1] - b[1]) || 1, mx: (a[0] + b[0]) / 2, my: (a[1] + b[1]) / 2 };
+  }
+  function eraseAt(p) {
+    const bi = beamAt(p, Math.max(0.3, 18 / layout().s));
+    if (bi < 0) return false;
+    const [b] = beams.splice(bi, 1);
+    history.push({ remove: b, at: bi });
+    sound.tone(220, 0.12, 'square', 0.12, 110);
+    burst((b.a[0] + b.b[0]) / 2, (b.a[1] + b.b[1]) / 2, 6, [MATERIALS[b.m].color, '#fff'], 3);
+    changed();
+    return true;
+  }
   function onDown(e) {
-    if (mode !== 'build') return;
+    if (mode === 'menu' || mode === 'done') return;
+    canvas.setPointerCapture?.(e.pointerId);
+    if (e.isPrimary) { touches.clear(); pinch = null; } // first finger of a new touch: forget any stuck ones
+    touches.set(e.pointerId, local(e));
+    if (touches.size === 2) { // second finger: stop building, start pinching
+      drag = null; pan = null; erasing = false;
+      pinch = pinchInfo();
+      return;
+    }
+    if (touches.size > 2) return;
     const p = pointer(e);
-    const from = nearestNode(p, pickRadius());
+    if (mode === 'build' && mat === 'erase') {
+      erasing = true;
+      if (!eraseAt(p)) pan = { x: e.clientX, y: e.clientY };
+      return;
+    }
+    const from = mode === 'build' ? nearestNode(p, pickRadius()) : null;
     if (from) {
-      canvas.setPointerCapture?.(e.pointerId);
       drag = { from, to: null, ok: false, why: 'none', raw: p };
       return;
     }
-    const bi = beamAt(p, Math.max(0.4, 16 / layout().s));
-    if (bi >= 0) {
-      const [b] = beams.splice(bi, 1);
-      history.push({ remove: b, at: bi });
-      sound.tone(220, 0.12, 'square', 0.12, 110);
-      burst((b.a[0] + b.b[0]) / 2, (b.a[1] + b.b[1]) / 2, 6, [MATERIALS[b.m].color, '#fff'], 3);
-      changed();
-      return;
-    }
-    toast('Start from a dot');
+    pan = { x: e.clientX, y: e.clientY, moved: 0, onBeam: mode === 'build' && beamAt(p, Math.max(0.3, 18 / layout().s)) >= 0 };
   }
   function onMove(e) {
+    if (!touches.has(e.pointerId)) return;
+    touches.set(e.pointerId, local(e));
+    if (pinch && touches.size >= 2) {
+      const n = pinchInfo();
+      zoomAt(n.d / pinch.d, n.mx, n.my);
+      cam.x += n.mx - pinch.mx; cam.y += n.my - pinch.my;
+      clampCam();
+      pinch = n;
+      return;
+    }
+    if (pan) {
+      const dx = e.clientX - pan.x, dy = e.clientY - pan.y;
+      pan.moved = (pan.moved || 0) + Math.hypot(dx, dy);
+      cam.x += dx; cam.y += dy;
+      clampCam();
+      pan.x = e.clientX; pan.y = e.clientY;
+      return;
+    }
+    if (erasing) { eraseAt(pointer(e)); return; }
     if (!drag) return;
     const p = pointer(e);
     drag.raw = p;
@@ -353,7 +430,16 @@ export function mount(stage) {
       if (drag.ok) sound.tone(500 + beamLen({ a: drag.from, b: to }) * 80, 0.03, 'triangle', 0.05);
     }
   }
-  function onUp() {
+  function onUp(e) {
+    touches.delete(e.pointerId);
+    if (pinch) { if (touches.size < 2) pinch = null; return; } // wait for all fingers up
+    erasing = false;
+    if (pan) {
+      // a tap (not a slide) on empty sky: help them out
+      if (mode === 'build' && mat !== 'erase' && (pan.moved || 0) < 8) toast(pan.onBeam ? 'Pick Delete to remove beams' : 'Start from a dot');
+      pan = null;
+      return;
+    }
     if (!drag) return;
     const d = drag;
     drag = null;
@@ -371,7 +457,14 @@ export function mount(stage) {
   canvas.addEventListener('pointerdown', onDown);
   canvas.addEventListener('pointermove', onMove);
   canvas.addEventListener('pointerup', onUp);
-  canvas.addEventListener('pointercancel', () => { drag = null; });
+  canvas.addEventListener('pointercancel', e => { touches.delete(e.pointerId); drag = null; pan = null; pinch = null; erasing = false; });
+  const onWheel = e => {
+    if (mode === 'menu' || mode === 'done') return;
+    e.preventDefault();
+    const [x, y] = local(e);
+    zoomAt(Math.exp(-e.deltaY * 0.0015), x, y);
+  };
+  canvas.addEventListener('wheel', onWheel, { passive: false });
   const onKey = e => {
     if (!level || mode === 'menu' || mode === 'done') return;
     if (e.code === 'Space') { e.preventDefault(); mode === 'build' ? test() : enterBuild(); }
@@ -379,6 +472,7 @@ export function mount(stage) {
     if (e.code === 'KeyZ') undo();
     const n = ['Digit1', 'Digit2', 'Digit3', 'Digit4'].indexOf(e.code);
     if (n >= 0 && level.materials[n]) pickMat(level.materials[n]);
+    if (e.code === 'KeyX' || e.code === 'Delete' || e.code === 'Backspace') pickMat('erase');
   };
   window.addEventListener('keydown', onKey);
 
@@ -572,7 +666,7 @@ export function mount(stage) {
 
   function drawGrid(L) {
     ctx.fillStyle = 'rgba(255,255,255,.45)';
-    const r = Math.max(1, L.s * 0.05);
+    const r = Math.max(1, Math.min(2.5, L.s * 0.05));
     for (let x = 0; x <= WORLD_W; x++) for (let y = Math.ceil(level.water + 0.01); y <= WORLD_H - 1; y++) {
       if (insideRock([x, y])) continue;
       const [a, b] = toScreen(L, x, y);
@@ -637,7 +731,7 @@ export function mount(stage) {
 
   function drawDot(L, p, fixed, hot) {
     const [x, y] = toScreen(L, p[0], p[1]);
-    const r = Math.max(4, L.s * (fixed ? 0.28 : 0.2)) * (hot ? 1.4 : 1);
+    const r = Math.max(4, Math.min(fixed ? 13 : 10, L.s * (fixed ? 0.28 : 0.2))) * (hot ? 1.4 : 1);
     ctx.fillStyle = fixed ? '#ff7043' : '#fff';
     ctx.strokeStyle = fixed ? '#fff' : '#37474f';
     ctx.lineWidth = Math.max(1.5, L.s * 0.06);

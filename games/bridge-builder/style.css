@@ -65,6 +65,14 @@
 .sw-steel { background: linear-gradient(#90a4ae, #cfd8dc 50%, #90a4ae); }
 .sw-cable { height: 3px !important; margin: 3.5px 0; background: #cfd8dc; }
 
+/* delete tool */
+.bb-erase .sw { width: auto !important; height: 14px !important; display: grid; place-items: center; font-size: 17px; color: #ff8a80; }
+.bb-erase.on { border-color: #ef4444; background: rgba(239,68,68,.25); }
+
+/* zoom */
+.bb-zoom { position: absolute; left: 14px; bottom: 16px; display: flex; flex-direction: column; gap: 8px; }
+.bb-zoom .bb-btn { width: 48px; height: 48px; font-size: 22px; }
+
 /* who is crossing */
 .bb-cars { position: absolute; right: 14px; bottom: 16px; display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; max-width: 30%; }
 .bb-car {
@@ -90,6 +98,8 @@
   .bb-mat { min-width: 58px; padding: 4px 6px; }
   .bb-mat small { display: none; }
   .bb-cars { display: none; }
+  .bb-zoom { bottom: 84px; left: 10px; }
+  .bb-zoom .bb-btn { width: 42px; height: 42px; font-size: 20px; }
   .bb-tip { top: 64px; font-size: 15px; }
 }
 @media (max-width: 560px) {
