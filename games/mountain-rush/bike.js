@@ -52,7 +52,10 @@ export const BIKES = {
     piv: [-0.17, 0.36], swing: null,
     stats: { pedal: 1.15, drag: 1.12, grip: 0.92, spin: 1.3, pop: 1.25, soak: 1.25 } },
 };
-export const BIKE_ORDER = ['trek', 'cube', 'cannondale', 'canyon', 'marin'];
+// the secret one: a dirt bike. Same chassis points as the downhill bike, with an engine where the pedals were.
+BIKES.moto = { ...BIKES.trek, name: 'Dirt bike', sub: '🏍️ Secret! A motor, not legs. Rides up hills too', unlock: 0, brand: 'RUSH 250', moto: true, spring: 0xffd400,
+  stats: { pedal: 1, drag: 0.9, grip: 1.05, spin: 0.75, pop: 0.9, soak: 2.1, motor: 1 } };
+export const BIKE_ORDER = ['trek', 'cube', 'cannondale', 'canyon', 'marin', 'moto'];
 // outfit options; a gold set unlocks at GOLD points
 export const GOLD = 20000;
 export const OUTFIT = {
@@ -202,6 +205,29 @@ export function createBike(T, env, look = {}, type = 'trek') {
     const pts = [V(cx, BB.y + top, BB.z), V(cx, ca.y + 0.06, ca.z + 0.02), V(cx, ca.y + 0.02, ca.z - 0.06), V(cx, ca.y - 0.1, ca.z - 0.01), V(cx, ca.y - 0.21, ca.z + 0.06), V(cx, BB.y - top, BB.z + 0.01)];
     part(frame, new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true, 'catmullrom', 0.25), 64, 0.0045, 4, true), mats.chain);
   }
+  if (BK.moto) {
+    // ---- dirt bike: engine, tank, long seat, exhaust, fenders, number boards, foot pegs, fat knobbly tyres
+    crank.visible = false;
+    const eng = mats.crownM, alu = mats.metal;
+    part(frame, roundBox(0.19, 0.2, 0.3, 0.03), eng, V(0, 0.4, -0.06));                                   // crankcase
+    for (const sx of [-1, 1]) crossCyl(frame, V(sx * 0.1, 0.39, -0.1), 0.085, 0.03, alu);                 // side covers
+    { const cyl = part(frame, roundBox(0.13, 0.2, 0.13, 0.02), eng, V(0, 0.58, 0.02)); cyl.rotation.x = -0.25;
+      for (let q = 0; q < 4; q++) { const fin = part(frame, roundBox(0.16, 0.012, 0.16, 0.004), alu, V(0, 0.52 + q * 0.04, 0.005 + q * 0.01)); fin.rotation.x = -0.25; } }
+    { const tank = part(frame, roundBox(0.22, 0.17, 0.4, 0.06), mats.frame, V(0, 0.87, 0.06)); tank.rotation.x = 0.16;
+      part(frame, new THREE.CylinderGeometry(0.028, 0.028, 0.02, 14), mats.dark, V(0, 0.975, 0.12)); }   // filler cap
+    for (const sx of [-1, 1]) { const sh = part(frame, roundBox(0.012, 0.2, 0.26, 0.004), mats.frame, V(sx * 0.125, 0.76, 0.2)); sh.rotation.x = 0.5; sh.rotation.y = sx * -0.12; }   // radiator shrouds
+    { const seat = part(frame, roundBox(0.19, 0.075, 0.66, 0.03), mats.saddle, V(0, 0.975, -0.4)); seat.rotation.x = 0.04; }
+    { const rf = part(frame, roundBox(0.17, 0.022, 0.5, 0.01), mats.frame, V(0, 0.985, -0.84)); rf.rotation.x = 0.2; }       // rear fender
+    for (const sx of [-1, 1]) { const nb = part(frame, roundBox(0.012, 0.19, 0.3, 0.004), mats.plate, V(sx * 0.115, 0.83, -0.52)); nb.rotation.x = -0.25; }   // side number boards
+    // exhaust: header off the cylinder, down and back along the right side, up to a silencer under the seat
+    curveTube(frame, [V(0.04, 0.6, 0.11), V(0.1, 0.5, 0.16), V(0.13, 0.4, 0.02), V(0.135, 0.5, -0.3), V(0.14, 0.78, -0.56)], 0.022, alu, 28);
+    { const sil = new THREE.CylinderGeometry(0.047, 0.04, 0.36, 14); sil.rotateX(Math.PI / 2 - 0.3); part(frame, sil, alu, V(0.14, 0.85, -0.72));
+      const tip = new THREE.CylinderGeometry(0.022, 0.022, 0.05, 10); tip.rotateX(Math.PI / 2 - 0.3); part(frame, tip, mats.dark, V(0.14, 0.905, -0.905)); }
+    // foot pegs where the feet rest (they take over from the pedals)
+    pedals.length = 0;
+    for (const sx of [-1, 1]) pedals.push(part(frame, roundBox(0.09, 0.016, 0.05, 0.005), mats.pedal, V(sx * 0.15, 0.345, -0.2)));
+    rear.scale.x = 1.7;
+  }
   addDecal(frame, mats, BK, FW); applyLook(mats, look);
 
   // --------------------------------------------------------------- front end: fork, wheel, bars (steers + barspins)
@@ -226,6 +252,7 @@ export function createBike(T, env, look = {}, type = 'trek') {
   crossCyl(lowers, F_AX.clone(), 0.012, legX * 2 + 0.03, mats.dark);                                   // axle
   part(lowers, roundBox(0.03, 0.045, 0.075, 0.01), mats.caliper, F_AX.clone().add(V(0.07, 0.07, -0.085)));
   const frontW = makeWheel(mats, WR); frontW.position.copy(F_AX); lowers.add(frontW);
+  if (BK.moto) { frontW.scale.x = 1.35; const ff = part(front, roundBox(0.15, 0.022, 0.52, 0.01), mats.frame, V(0, 0.86, 0.56)); ff.rotation.x = -0.42; }      // dirt bike: fat tyre and a high front fender that turns with the bars
   // stem + bars (780 mm, a little rise and sweep), grips, levers, cables
   const BAR_C = HT_TOP.clone().addScaledVector(ax, 0.055).add(V(0, 0.0, 0.035));
   part(front, roundBox(0.05, 0.042, 0.075, 0.012), mats.dark, HT_TOP.clone().addScaledVector(ax, 0.045).add(V(0, 0, 0.015)));

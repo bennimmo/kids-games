@@ -233,6 +233,7 @@ export function mount(stage) {
   const touchState = { x: 0, y: 0, pedal: false, jump: false, whip: false, bar: false, sup: false, noh: false, man: false, tweak: false };
   let padPrev = {};
   const airLatch = { armed: false };
+  let lastInp = { throttle: 0 };
   function readInput() {
     const k = c => keys.has(c);
     const L = k('ArrowLeft'), R = k('ArrowRight'), U = k('ArrowUp'), D = k('ArrowDown');
@@ -566,11 +567,14 @@ export function mount(stage) {
     const raceRun = S.racing && S.raceId;
     if (raceRun) online.postResult(S.raceId, S.time);
     const best = prefs.best[S.map];
-    const newBest = !best || S.time < best.time;
-    const newScore = !best || S.score > (best.score || 0);
-    prefs.best[S.map] = { time: newBest ? S.time : best.time, score: Math.max(S.score, best ? best.score : 0) };
-    savePrefs();
-    if (prefs.online) online.submitBest(S.map, prefs.best[S.map].time, prefs.best[S.map].score);
+    const moto = !!rider.P.motor;                    // dirt bike runs are for fun: they don't set best times or go on the leaderboard
+    const newBest = !moto && (!best || S.time < best.time);
+    const newScore = !moto && (!best || S.score > (best.score || 0));
+    if (!moto) {
+      prefs.best[S.map] = { time: newBest ? S.time : best.time, score: Math.max(S.score, best ? best.score : 0) };
+      savePrefs();
+      if (prefs.online) online.submitBest(S.map, prefs.best[S.map].time, prefs.best[S.map].score);
+    }
     snd('finish');
     setTimeout(() => {
       if (!alive || !S.finished) return;
@@ -578,6 +582,7 @@ export function mount(stage) {
       const ov = document.createElement('div'); ov.className = 'ui-overlay';
       ov.innerHTML = `<div class="ui-panel"><div class="ui-kicker">${W.name}</div><h2 class="ui-title">Finished!</h2>
         <div class="mr-res"><div><span>Time</span><b>${fmt(S.time)}</b>${newBest ? '<span>Best!</span>' : ''}</div><div><span>Tricks</span><b>${S.score.toLocaleString()}</b>${newScore && S.score ? '<span>Best!</span>' : ''}</div><div><span>Best time</span><b>${fmt(prefs.best[S.map].time)}</b></div></div>
+        ${moto ? '<div class="ui-label">🏍️ Dirt bike runs are just for fun: no best times</div>' : ''}
         ${raceRun ? `<div class="ui-label">Race</div><div class="mr-board">${boardHTML()}</div>` : ''}
         <div class="ui-row"><button class="ui-btn go big mr-again">Ride again</button>${raceRun && online.isHost() ? '<button class="ui-btn primary mr-race2">Race again</button>' : ''}<button class="ui-btn ghost mr-menu">Menu</button></div></div>`;
       ui.appendChild(ov);
@@ -599,7 +604,11 @@ export function mount(stage) {
     const wind = loop(), wf = a.createBiquadFilter(), wg = a.createGain(); wf.type = 'lowpass'; wf.frequency.value = 500; wg.gain.value = 0; wind.connect(wf).connect(wg).connect(out);
     const tyre = loop(), tf = a.createBiquadFilter(), tg = a.createGain(); tf.type = 'bandpass'; tf.frequency.value = 900; tf.Q.value = 0.8; tg.gain.value = 0; tyre.connect(tf).connect(tg).connect(out);
     const skid = loop(), sf = a.createBiquadFilter(), sg = a.createGain(); sf.type = 'bandpass'; sf.frequency.value = 2200; sf.Q.value = 1.5; sg.gain.value = 0; skid.connect(sf).connect(sg).connect(out);
-    A = { a, out, wg, wf, tg, tf, sg, noiseBuf, clickT: 0, nodes: [wind, tyre, skid] };
+    // dirt bike engine: two buzzing notes an octave apart through a filter; pitch = revs
+    const e1 = a.createOscillator(), e2 = a.createOscillator(), ef = a.createBiquadFilter(), eg = a.createGain(), e2g = a.createGain();
+    e1.type = 'sawtooth'; e2.type = 'square'; e1.frequency.value = 60; e2.frequency.value = 30; ef.type = 'lowpass'; ef.frequency.value = 600; ef.Q.value = 2; eg.gain.value = 0; e2g.gain.value = 0.6;
+    e1.connect(ef); e2.connect(e2g).connect(ef); ef.connect(eg).connect(out); e1.start(); e2.start();
+    A = { a, out, wg, wf, tg, tf, sg, e1, e2, ef, eg, rev: 0, noiseBuf, clickT: 0, nodes: [wind, tyre, skid, e1, e2] };
   }
   function snd(kind, v = 1) {
     if (!A) return;
@@ -632,8 +641,20 @@ export function mount(stage) {
     A.tg.gain.setTargetAtTime(onG ? Math.min(0.22, sp * 0.018) : 0, t, 0.05);
     A.tf.frequency.setTargetAtTime(500 + sp * 50, t, 0.1);
     A.sg.gain.setTargetAtTime(onG ? (b.slide * 0.18 + (b.brake > 0.3 && sp > 3 ? 0.08 : 0)) : 0, t, 0.05);
+    // dirt bike: the engine. Revs climb through each gear, drop on the change, and scream if you hold it open in the air
+    const moto = !!(b.P && b.P.motor) && S.phase === 'ride' && !b.crashed;
+    if (moto) {
+      const thr = b.ground ? b.pedal : Math.max(0, lastInp.throttle || 0);
+      const gear = Math.min(4, Math.floor(sp / 5.2)), inGear = clamp((sp - gear * 5.2) / 5.2, 0, 1.3);
+      const want = b.ground ? 0.25 + 0.6 * inGear + 0.15 * thr : 0.4 + 0.6 * thr;
+      A.rev = lerp(A.rev, want, 1 - Math.exp(-dt * (b.ground ? 9 : 5)));
+      const f = 52 + A.rev * 115;
+      A.e1.frequency.setTargetAtTime(f, t, 0.03); A.e2.frequency.setTargetAtTime(f / 2, t, 0.03);
+      A.ef.frequency.setTargetAtTime(420 + A.rev * 900 + thr * 700, t, 0.05);
+      A.eg.gain.setTargetAtTime(0.07 + 0.11 * thr + 0.04 * A.rev, t, 0.05);
+    } else A.eg.gain.setTargetAtTime(0, t, 0.08);
     // freewheel clicks when coasting
-    if (onG && b.pedal === 0 && sp > 1) { A.clickT -= dt * (6 + sp * 2.5); if (A.clickT <= 0) { A.clickT = 1; snd('click'); } }
+    if (!moto && onG && b.pedal === 0 && sp > 1) { A.clickT -= dt * (6 + sp * 2.5); if (A.clickT <= 0) { A.clickT = 1; snd('click'); } }
   }
 
   // ---------------------------------------------------------------- bike drawing
@@ -749,7 +770,7 @@ export function mount(stage) {
     } else skidLast = null;
     if (!b.ground || b.crashed) return;
     const onDirt = W.trailMask(b.pos.x, b.pos.z) > 0.4;
-    const rate = (b.slide * 50 + (b.brake > 0.3 && b.speed > 4 ? 25 : 0) + (b.speed > 9 ? (b.speed - 9) * 1.5 : 0)) * (onDirt ? 1 : 0.25);
+    const rate = (b.slide * 50 + (b.brake > 0.3 && b.speed > 4 ? 25 : 0) + (b.speed > 9 ? (b.speed - 9) * 1.5 : 0) + (b.P.motor ? 40 * b.pedal : 0)) * (onDirt ? 1 : 0.25);        // (a dirt bike throws a roost when you open it up)
     dustAcc += rate * dt;
     const f = bikeFrame(b, frameOut).fwd;
     while (dustAcc > 1) {
@@ -815,7 +836,7 @@ export function mount(stage) {
     raf = requestAnimationFrame(frame);
     const dt = Math.min(0.05, (now - last) / 1000); last = now;
     if (!scene || !rider || !bike || S.phase === 'loading') return;
-    const inp = readInput();
+    const inp = readInput(); lastInp = inp;
     if (S.phase === 'ride' && window.__mr && window.__mr.hold) { /* test: frozen */ }
     else if (S.phase === 'ride') {
       acc += dt;

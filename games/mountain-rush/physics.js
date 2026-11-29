@@ -197,7 +197,9 @@ function groundStep(b, world, inp, dt, popNow) {
   // forces along the bike
   const gF = -G * f.y, gS = -G * s.y;
   // (leaned right over you can't pedal: the inside pedal would hit the ground)
-  const pedalA = b.pedal * b.P.pedal * Math.max(0, 8 - 0.48 * Math.max(0, vF)) * (1 - 0.7 * clamp((Math.abs(b.roll) - 0.75) / 0.3, 0, 1));
+  // a dirt bike's motor pulls far harder than legs, up to about 70 km/h, and doesn't care how far you're leaned
+  const pedalA = b.P.motor ? b.pedal * Math.max(0, 12.5 - 0.62 * Math.max(0, vF))
+    : b.pedal * b.P.pedal * Math.max(0, 8 - 0.48 * Math.max(0, vF)) * (1 - 0.7 * clamp((Math.abs(b.roll) - 0.75) / 0.3, 0, 1));
   const roll = (sf.wood > 0.5 ? 0.14 : onDirt ? 0.22 : 0.9) * world.B.roll * Math.sign(vF);        // planks roll fast, grass drags
   const drag = 0.0062 * b.P.drag * vF * Math.abs(vF);
   // pumping: crouch on the way down a roller / landing to gain speed
@@ -320,7 +322,8 @@ function groundStep(b, world, inp, dt, popNow) {
     b.up.x = lerp(b.up.x, ux, follow); b.up.y = lerp(b.up.y, uy, follow); b.up.z = lerp(b.up.z, uz, follow); norm(b.up); }
   // pedal crank + wheels
   b.wheel += vF * dt / 0.36;
-  if (b.pedal > 0) b.crank += dt * (4 + vF * 0.5);
+  if (b.P.motor) b.crank = 0;
+  else if (b.pedal > 0) b.crank += dt * (4 + vF * 0.5);
   else b.crank = lerp(b.crank, Math.round(b.crank / Math.PI) * Math.PI, 0.08);
 }
 
