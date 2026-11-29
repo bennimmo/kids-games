@@ -102,9 +102,32 @@ export function mount(stage) {
   function insideRock(p) {
     return level.rocks.some(r => p[0] >= r.x - 0.01 && p[0] <= r.x + r.w + 0.01 && p[1] <= r.y + r.h + 0.01 && p[1] >= r.y);
   }
+  // grid points along a beam (not its ends): you can join on there, and the beam splits in two
+  function splitPoints() {
+    const pts = [];
+    const seen = new Set(allNodes().map(n => keyOf(n.p)));
+    for (const b of beams) {
+      const dx = b.b[0] - b.a[0], dy = b.b[1] - b.a[1];
+      const n = gcd(Math.abs(dx), Math.abs(dy));
+      for (let k = 1; k < n; k++) {
+        const q = [b.a[0] + dx / n * k, b.a[1] + dy / n * k];
+        if (!seen.has(keyOf(q))) { seen.add(keyOf(q)); pts.push(q); }
+      }
+    }
+    return pts;
+  }
+  const gcd = (a, b) => (b ? gcd(b, a % b) : a);
+  function splitAt(p) { // returns undo info, or null if p is not along a beam
+    const i = beams.findIndex(b => !same(b.a, p) && !same(b.b, p) && distToSeg(p, b.a, b.b) < 1e-6);
+    if (i < 0) return null;
+    const orig = beams[i];
+    const parts = [{ a: orig.a, b: p, m: orig.m }, { a: p, b: orig.b, m: orig.m }];
+    beams.splice(i, 1, ...parts);
+    return { orig, at: i, parts };
+  }
   function nearestNode(p, radius) {
     let best = null, bd = radius;
-    for (const n of allNodes()) {
+    for (const n of [...allNodes(), ...splitPoints().map(q => ({ p: q }))]) {
       const d = Math.hypot(n.p[0] - p[0], n.p[1] - p[1]);
       if (d < bd) { bd = d; best = n.p; }
     }
@@ -149,7 +172,14 @@ export function mount(stage) {
     if (!isAnchor(to) && insideRock(to)) return 'Not inside the rock';
     const mid = [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2];
     if (insideRock(mid) && !(from[1] === to[1] && level.rocks.some(r => Math.abs(r.y + r.h - from[1]) < 0.01))) return 'Not through the rock';
-    if (beams.some(q => (same(q.a, from) && same(q.b, to)) || (same(q.a, to) && same(q.b, from)))) return 'Already a beam there';
+    const dir = [to[0] - from[0], to[1] - from[1]];
+    const along = q => { // same line, overlapping
+      const qd = [q.b[0] - q.a[0], q.b[1] - q.a[1]];
+      if (Math.abs(dir[0] * qd[1] - dir[1] * qd[0]) > 1e-6) return false;
+      const qm = [(q.a[0] + q.b[0]) / 2, (q.a[1] + q.b[1]) / 2];
+      return distToSeg(mid, q.a, q.b) < 1e-6 || distToSeg(qm, from, to) < 1e-6;
+    };
+    if (beams.some(along)) return 'Already a beam there';
     if (spent() + beamCost(b) > level.budget) return 'Not enough money!';
     return '';
   }
@@ -268,7 +298,14 @@ export function mount(stage) {
   function undo() {
     const h = history.pop();
     if (!h) return;
-    if (h.add) beams = beams.filter(b => b !== h.add);
+    if (h.add) {
+      beams = beams.filter(b => b !== h.add);
+      (h.splits || []).slice().reverse().forEach(sp => {
+        const i = beams.indexOf(sp.parts[0]);
+        beams = beams.filter(b => !sp.parts.includes(b));
+        beams.splice(i < 0 ? sp.at : Math.min(i, beams.length), 0, sp.orig);
+      });
+    }
     if (h.remove) beams.splice(h.at, 0, h.remove);
     if (h.clear) beams = h.clear;
     changed();
@@ -445,8 +482,9 @@ export function mount(stage) {
     drag = null;
     if (d.ok) {
       const b = { a: d.from, b: d.to, m: mat };
+      const splits = [splitAt(d.from), splitAt(d.to)].filter(Boolean);
       beams.push(b);
-      history.push({ add: b });
+      history.push({ add: b, splits });
       sound.tok();
       changed();
     } else if (d.why && d.why !== 'none') {
@@ -771,6 +809,13 @@ export function mount(stage) {
       }
     }
     const hot = drag ? keyOf(drag.from) : null;
+    // little rings where you can join onto the middle of a beam
+    ctx.strokeStyle = 'rgba(255,255,255,.9)';
+    ctx.lineWidth = Math.max(1.5, Math.min(2.5, L.s * 0.05));
+    splitPoints().forEach(q => {
+      const [x, y] = toScreen(L, q[0], q[1]);
+      ctx.beginPath(); ctx.arc(x, y, Math.max(3, Math.min(7, L.s * 0.13)) * (keyOf(q) === hot ? 1.6 : 1), 0, 7); ctx.stroke();
+    });
     allNodes().forEach(n => drawDot(L, n.p, n.fixed, keyOf(n.p) === hot));
   }
 
