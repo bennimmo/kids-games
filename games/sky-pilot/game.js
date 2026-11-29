@@ -7,12 +7,12 @@
 //
 // Files: island.js (land shape, airports, physics ground), terrain.js (3D ground + sea), sky.js (sky, weather),
 // scenery.js (airports, towns, trees, landmarks), life.js (boats, cars, planes, birds, whales),
-// planes.js (aircraft data + models), cockpit.js (inside view), physics.js (flight model), missions.js (later).
+// planes.js (aircraft data + models), cockpit.js (inside view), physics.js (flight model), missions.js (Ring Race, Fire Fight, Landing Contest).
 import * as THREE from '../../js/vendor/three.module.min.js';
-import { myName, cleanName } from '../../js/engine/profile.js';
+import { myName, cleanName, myFace, cleanFace } from '../../js/engine/profile.js';
 import { sound, audioCtx } from '../../js/engine/sound.js';
-import { createRoom, joinRoom, joinPublic, serverNow, friendUids } from '../../js/engine/net.js';
-import { togetherButton, playTogether, takeJoinCode, joined, leftRoom, lobbyHTML, people, playerInfo } from '../../js/engine/together.js';
+import { joinPublic, serverNow, friendUids } from '../../js/engine/net.js';
+import { togetherButton, playTogether, takeJoinCode, joined, leftRoom } from '../../js/engine/together.js';
 import { buildHeights, AIRPORTS, CARRIER, HARBOUR, HELIPADS, TOWNS, VILLAGES, townMask, LANDMARKS, ROADS, LAKE, HALF, GRID, CELL, heights, regionWeights, placeName, runwayPoint, runwayLocal, surfaceAt, terrainHeight } from './island.js';
 import { createSky, DAY, START_TIME } from './sky.js';
 import { createTerrain } from './terrain.js';
@@ -21,7 +21,7 @@ import { createLife } from './life.js';
 import { PLANES, PLANE_ORDER, LIVERIES, buildPlane, animatePlane } from './planes.js';
 import { buildCockpit } from './cockpit.js';
 import { newPlaneState, placePlane, stepPlane, netState } from './physics.js';
-import { MISSIONS } from './missions.js';
+import { MISSIONS, createMissions } from './missions.js';
 import { clamp, lerp, smooth } from './noise.js';
 import { icon } from '../../js/engine/icons.js';
 
@@ -120,13 +120,20 @@ export function mount(stage) {
       await new Promise(r => setTimeout(r, 0));
       const life = createLife(scene, sky, quality, DPR);
       const fx = createEffects(scene);
+      fx.wind = createWindStreaks(scene);
       world = { sky, terrain, scenery, life, fx, mapImg: makeMapImage() };
+      missions = createMissions(missionCtx(fx));
       prog(1, 1)(1);
       menuCam.position.set(AIRPORTS[0].x - 900, AIRPORTS[0].elev + 220, AIRPORTS[0].z + 700);
       renderer.compile(scene, menuCam);
       S.phase = 'menu';
       render();
-      if (inviteCode) tryJoin(inviteCode);
+      if (inviteCode) {                     // a friend asked: into the shared sky with them
+        joined(GAME, inviteCode);
+        if (!prefs.shared) { prefs.shared = true; savePrefs(); }
+        S.mode = 'solo'; S.joinFriend = true; grp.autoUntil = Date.now() + 5 * 60000; startFlying();             // straight into the sky: missions with them show a Join button
+        if (players[0]) flash(players[0], '👫 Flying with friends! Wait for a ✅ Join button');
+      }
     } catch (e) {
       console.error(e);
       ui.innerHTML = `<div class="ui-overlay"><div class="ui-panel"><div class="ui-kicker">Sky Pilot</div><h2 class="ui-title">Something went wrong</h2><p class="ui-sub">${String(e.message || e).slice(0, 120)}</p></div></div>`;
@@ -178,6 +185,59 @@ export function mount(stage) {
         }
       },
       ringSets,
+    };
+  }
+
+  // faint streaks of air drifting past with the wind (very light: just enough to see which way it blows).
+  // Thin ribbons that face the camera, tapering to nothing at the tail.
+  function createWindStreaks(scn) {
+    const N = 26, R = 45;
+    const pos = new Float32Array(N * 4 * 3), col = new Float32Array(N * 4 * 4), idx = [];
+    for (let i = 0; i < N; i++) { const a = i * 4; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage));
+    geo.setAttribute('color', new THREE.BufferAttribute(col, 4).setUsage(THREE.DynamicDrawUsage));
+    geo.setIndex(idx);
+    const lines = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide }));
+    lines.frustumCulled = false; lines.renderOrder = 4; scn.add(lines);
+    const P = Array.from({ length: N }, () => ({ p: new THREE.Vector3(), life: 0, max: 1 }));
+    const dir = new THREE.Vector3(), fwd = new THREE.Vector3(), toCam = new THREE.Vector3(), side = new THREE.Vector3();
+    return {
+      lines,
+      update(cam, wind, dt, night) {
+        const sp = wind.length(), k = clamp((sp - 1.5) / 6, 0, 1);
+        lines.visible = k > 0.01;
+        if (!lines.visible) return;
+        dir.copy(wind).divideScalar(sp);
+        const len = 3 + sp * 0.6;
+        cam.getWorldDirection(fwd);
+        for (let i = 0; i < N; i++) {
+          const q = P[i];
+          q.life -= dt;
+          toCam.copy(q.p).sub(cam.position);
+          if (q.life <= 0 || toCam.dot(fwd) < -4 || toCam.length() > R * 3) {
+            // ahead of the camera (you fly towards them), spread left/right and a little up/down
+            q.p.copy(cam.position).addScaledVector(fwd, 25 + Math.random() * 90);
+            q.p.x += (Math.random() - 0.5) * 90; q.p.y += (Math.random() - 0.5) * 30; q.p.z += (Math.random() - 0.5) * 90;
+            q.max = q.life = 1.6 + Math.random() * 2.4;
+          }
+          q.p.addScaledVector(wind, dt * 1.4);
+          toCam.copy(cam.position).sub(q.p);
+          const dist = toCam.length();
+          // tiny threads: fade out before they get close to the camera (no blotches)
+          const a = Math.min(1, (q.max - q.life) * 2, q.life * 1.5) * 0.3 * (0.6 + 0.4 * k) * clamp((dist - 12) / 20, 0, 1) * (night ? 0.55 : 1);
+          side.crossVectors(dir, toCam);
+          if (side.lengthSq() < 1e-6) side.set(0, 1, 0);
+          side.normalize().multiplyScalar(clamp(dist * 0.0016, 0.012, 0.18));
+          const tx = q.p.x - dir.x * len, tz = q.p.z - dir.z * len, o = i * 12, c = i * 16;
+          pos[o] = q.p.x + side.x; pos[o + 1] = q.p.y + side.y; pos[o + 2] = q.p.z + side.z;
+          pos[o + 3] = q.p.x - side.x; pos[o + 4] = q.p.y - side.y; pos[o + 5] = q.p.z - side.z;
+          pos[o + 6] = tx; pos[o + 7] = q.p.y; pos[o + 8] = tz;
+          pos[o + 9] = tx; pos[o + 10] = q.p.y; pos[o + 11] = tz;
+          for (let v = 0; v < 4; v++) { col[c + v * 4] = col[c + v * 4 + 1] = col[c + v * 4 + 2] = 1; col[c + v * 4 + 3] = v < 2 ? a : 0; }
+        }
+        geo.attributes.position.needsUpdate = true; geo.attributes.color.needsUpdate = true;
+      },
     };
   }
 
@@ -273,15 +333,22 @@ export function mount(stage) {
 
   // tilt (phones / tablets, one pilot)
   const tilt = { ok: false, listening: false, steer: 0, pitch: 0, base: null };
+  // [steer, pitch] in degrees for how the screen is turned. Worked out from gravity, so the
+  // pitch doesn't jump when the device goes past upright (iPads held in landscape did).
+  // pitch: 0 = lying flat, 90 = standing upright facing you.
   function tiltAxes(e) {
-    const a = ((screen.orientation && screen.orientation.angle) ?? window.orientation ?? 0) % 360;
-    const b = e.beta || 0, g = e.gamma || 0;
-    if (a === 90) return [b, g];
-    if (a === 270 || a === -90) return [-b, -g];
-    if (a === 180 || a === -180) return [-g, -b];
-    return [g, b];
+    const a = ((((screen.orientation && screen.orientation.angle) ?? window.orientation ?? 0) % 360) + 360) % 360;
+    const b = (e.beta || 0) * D2R, g = (e.gamma || 0) * D2R;
+    const gx = Math.cos(b) * Math.sin(g), gy = -Math.sin(b), gz = Math.cos(b) * Math.cos(g);   // gravity in device axes (gz = -z)
+    const deg = (y, x) => Math.atan2(y, x) / D2R;
+    // up = gravity along the screen's up edge, side = along its right edge
+    const [side, up] = a === 90 ? [-gy, gx] : a === 270 ? [gy, -gx] : a === 180 ? [-gx, gy] : [gx, -gy];
+    return [deg(side, Math.max(Math.abs(gz), 0.6)), deg(up, gz)];      // steer: lean to the side (like before), pitch: 0 flat, 90 upright
   }
-  const onOrient = e => { if (e.beta == null) return; tilt.ok = true; [tilt.steer, tilt.pitch] = tiltAxes(e); if (tilt.base == null) tilt.base = tilt.pitch; };
+  const D2R = Math.PI / 180;
+  // "level" = how you're holding it when the flight starts (if it was lying flat or upright, a comfy 40°)
+  const levelHere = () => { tilt.base = tilt.pitch > 12 && tilt.pitch < 80 ? tilt.pitch : 40; tilt.sbase = Math.abs(tilt.steer) < 25 ? tilt.steer : 0; };
+  const onOrient = e => { if (e.beta == null) return; tilt.ok = true; [tilt.steer, tilt.pitch] = tiltAxes(e); if (tilt.base == null) levelHere(); };
   function askTilt() {
     if (!TOUCH || tilt.listening || typeof DeviceOrientationEvent === 'undefined') return;
     const listen = () => { tilt.listening = true; addEventListener('deviceorientation', onOrient); };
@@ -332,7 +399,7 @@ export function mount(stage) {
     if (T && T.stick.active) analog = { roll: T.stick.x, pitch: -T.stick.y * inv };
     if (T && T.brake) brake = true;
     if (T && T.actions.length) { actions.push(...T.actions); T.actions.length = 0; }
-    if (tiltActive() && !(T && T.stick.active)) analog = { roll: dead(tilt.steer, 3, 25), pitch: dead(tilt.pitch - tilt.base, 4, 22) };
+    if (tiltActive() && !(T && T.stick.active)) analog = { roll: dead(tilt.steer - (tilt.sbase || 0), 5, 25), pitch: dead(tilt.pitch - tilt.base, 4, 22) };
     // smooth keys, take analog straight
     const ease = (cur, tgt) => cur + clamp(tgt - cur, -dt * (tgt === 0 ? 5 : 3), dt * (tgt === 0 ? 5 : 3));
     const inp = s.input;
@@ -342,12 +409,23 @@ export function mount(stage) {
     if (thrDelta) inp.throttle = clamp(inp.throttle + thrDelta * dt * 0.55, 0, 1);
     if (T && T.thrSet !== null) { inp.throttle = T.thrSet; T.thrSet = null; }
     inp.brake = brake;
+    inp.boost = brake || any('thrUp') || !!(T && T.boost) || !!(gp && gp.buttons[7] && gp.buttons[7].value > 0.5);   // paper plane
     return actions;
   }
 
   // ---------------------------------------------------------------- players
   const spotFor = (choice, slot, type) => {
     const P = PLANES[type];
+    if (choice === 'peak') {
+      // high over the snowy mountains, gliding south
+      const pk = LANDMARKS.find(l => l.icon === '📡') || { x: -1500, z: -9000 };
+      const x = pk.x + slot * 40, z = pk.z + 900;
+      return { x, z, y: terrainHeight(pk.x, pk.z) + 160 + slot * 15, hdg: Math.PI, air: true, speed: P.vref };
+    }
+    if (choice === 'air' && P.kind === 'paper') {
+      const ap = AIRPORTS[0], [x, z] = runwayPoint(ap, -ap.len / 2 - 2500, slot * 50);
+      return { x, z, y: ap.elev + 650 + slot * 20, hdg: ap.hdg, air: true, speed: P.vref };
+    }
     if (choice === 'air') {
       const ap = AIRPORTS[0], [x, z] = runwayPoint(ap, -ap.len / 2 - 6000, slot * 60);
       const y = ap.elev + 380 + slot * 30;
@@ -366,6 +444,7 @@ export function mount(stage) {
   // where can this plane start?
   function startsFor(type) {
     const P = PLANES[type];
+    if (P.kind === 'paper') return [{ id: 'air', icon: '☁️', name: 'High in the sky' }, { id: 'peak', icon: '🏔️', name: 'Mountain top' }];
     const list = [];
     for (const ap of AIRPORTS) {
       const need = type === 'jumbo' ? 1700 : type === 'zoom' ? 1250 : 0;
@@ -393,6 +472,59 @@ export function mount(stage) {
     sp.scale.set(0.48, 0.12, 1); sp.center.set(0.5, 0); sp.renderOrder = 20;
     return sp;
   }
+  // two white ribbons streaming from the paper plane's wing tips (show the way it flew).
+  // Points are sampled as it flies; every frame the ribbon is rebuilt facing the camera, about the same width on screen.
+  function makeTrails(model) {
+    const N = 220, tips = model.parts.tips;
+    const mk = () => {
+      const pos = new Float32Array(N * 2 * 3), col = new Float32Array(N * 2 * 4), idx = [];
+      for (let i = 0; i < N - 1; i++) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage));
+      g.setAttribute('color', new THREE.BufferAttribute(col, 4).setUsage(THREE.DynamicDrawUsage));
+      g.setIndex(idx);
+      const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide }));
+      m.frustumCulled = false; scene.add(m);
+      return { m, pos, col, pts: new Float32Array(N * 3), n: 0 };
+    };
+    const tr = { list: [mk(), mk()], acc: 0, last: new THREE.Vector3(1e9, 0, 0) };
+    const tp = new THREE.Vector3(), a = new THREE.Vector3(), b = new THREE.Vector3(), side = new THREE.Vector3(), toCam = new THREE.Vector3();
+    tr.update = (group, dt, moving, camPos) => {
+      tr.acc += dt;
+      const here = group.position;
+      if (here.distanceTo(tr.last) > 60) tr.list.forEach(t => { t.n = 0; });      // jumped (respawn / teleport): start fresh
+      const sample = tr.acc >= 0.035 && moving;
+      if (sample) { tr.acc = 0; tr.last.copy(here); }
+      const cam = camPos || here;
+      tr.list.forEach((t, k) => {
+        if (sample) {
+          t.pts.copyWithin(3, 0, (N - 1) * 3);
+          tp.copy(tips[k]).applyQuaternion(group.quaternion).add(here);
+          t.pts[0] = tp.x; t.pts[1] = tp.y; t.pts[2] = tp.z;
+          t.n = Math.min(N, t.n + 1);
+        }
+        for (let i = 0; i < N; i++) {
+          const o = i * 6, c = i * 8;
+          if (i >= t.n) { t.col[c + 3] = 0; t.col[c + 7] = 0; continue; }
+          a.fromArray(t.pts, i * 3);
+          b.fromArray(t.pts, Math.min(t.n - 1, i + 1) * 3);
+          if (i === t.n - 1 && i > 0) b.fromArray(t.pts, (i - 1) * 3).sub(a).negate().add(a);
+          toCam.copy(cam).sub(a);
+          const dist = toCam.length();
+          side.crossVectors(b.sub(a), toCam);
+          if (side.lengthSq() < 1e-8) side.set(0, 1, 0);
+          side.normalize().multiplyScalar(clamp(dist * 0.0028, 0.03, 0.9));
+          t.pos[o] = a.x + side.x; t.pos[o + 1] = a.y + side.y; t.pos[o + 2] = a.z + side.z;
+          t.pos[o + 3] = a.x - side.x; t.pos[o + 4] = a.y - side.y; t.pos[o + 5] = a.z - side.z;
+          const al = Math.pow(1 - i / N, 1.4) * 0.9 * Math.min(1, i / 3);
+          for (const j of [c, c + 4]) { t.col[j] = 1; t.col[j + 1] = 1; t.col[j + 2] = 1; t.col[j + 3] = al; }
+        }
+        t.m.geometry.attributes.position.needsUpdate = true; t.m.geometry.attributes.color.needsUpdate = true;
+      });
+    };
+    tr.dispose = () => tr.list.forEach(t => { scene.remove(t.m); t.m.geometry.dispose(); t.m.material.dispose(); });
+    return tr;
+  }
   const displayName = (n, type) => cleanName(n) || (PLANES[type] ? PLANES[type].icon + ' Pilot' : 'Pilot');
 
   function makePlayer(slot, type, colorIdx) {
@@ -407,7 +539,9 @@ export function mount(stage) {
     const tagObj = nameTag(displayName(myName(), type), color);
     tagObj.layers.set(14 + slot); scene.add(tagObj);
     const cam = new THREE.PerspectiveCamera(65, 1, 0.3, 90000);
+    const trail = PLANES[type].kind === 'paper' ? makeTrails(model) : null;
     const p = {
+      trail,
       slot, s, model, cockpit, tag: tagObj, cam, type, color, colorIdx,
       view: VIEWS.includes(prefs.view[slot]) ? prefs.view[slot] : 'chase', look: { yaw: 0, pitch: 0, dist: 1, oyaw: 0.6, opitch: 0.25 },
       flyby: null, crashAt: 0, spot: null, smokeT: 0, engine: null, msgT: 0, warnSaid: 0, said: {}, camPos: new THREE.Vector3(), camInit: false,
@@ -419,6 +553,7 @@ export function mount(stage) {
   function removePlayers() {
     for (const p of players) {
       scene.remove(p.model.group); scene.remove(p.tag);
+      if (p.trail) p.trail.dispose();
       if (p.engine) p.engine.stop();
       p.model.group.traverse(o => { if (o.geometry) o.geometry.dispose(); });
     }
@@ -440,12 +575,19 @@ export function mount(stage) {
       players.push(p);
     }
     S.phase = 'fly'; S.paused = false;
+    if (tilt.ok) levelHere();                                            // "level" = however you're holding it now
     buildHud();
     layout();
     for (const p of players) p.engine = makeEngine(p.type, players.length);
     if (prefs.shared && !net.room) goPublic();
     keepAwake(true);
     render();
+    if (missions) {
+      missions.setFlying(true);
+      if (S.mis) missions.begin(S.mis, !!S.misFriends);
+      else if (S.openMis) missions.openPicker();
+    }
+    S.openMis = false; S.mis = null; S.misFriends = false;
   }
 
   // pick a start spot nobody else is sitting on (shared sky: planes don't bump into each other)
@@ -458,7 +600,8 @@ export function mount(stage) {
     return spotFor(choice, Math.floor(Math.random() * 4), type);
   }
   function respawn(p) {
-    p.spot = freeSpot(p.choice, p.type);
+    const ms = missions && missions.respawnSpot();
+    p.spot = ms || freeSpot(p.choice, p.type);
     placePlane(p.s, p.spot);
     p.camInit = false;
     flash(p, '🛫');
@@ -635,6 +778,9 @@ export function mount(stage) {
           o.frequency.setTargetAtTime(40 + rpm * 70, t, 0.1); og.gain.setTargetAtTime(0.05 + rpm * 0.06, t, 0.1);
           nf.frequency.setTargetAtTime(200 + rpm * 600, t, 0.1); ng.gain.setTargetAtTime(0.05 + rpm * 0.1, t, 0.1);
           lfo.frequency.setTargetAtTime(15 + rpm * 30, t, 0.1); lg.gain.setTargetAtTime(0.08 * rpm * vol, t, 0.1);
+        } else if (P.engine === 'paper') {
+          og.gain.setTargetAtTime(0, t, 0.1); lg.gain.setTargetAtTime(0, t, 0.1);
+          nf.frequency.setTargetAtTime(700 + ab * 1400, t, 0.08); ng.gain.setTargetAtTime(ab * 0.16, t, 0.08);
         } else if (P.engine === 'heli') {
           o.frequency.setTargetAtTime(60 + rpm * 40, t, 0.1); og.gain.setTargetAtTime(0.03, t, 0.1);
           nf.frequency.setTargetAtTime(300 + rpm * 400, t, 0.1); ng.gain.setTargetAtTime(0.1 + rpm * 0.1, t, 0.1);
@@ -645,7 +791,7 @@ export function mount(stage) {
         }
         out.gain.setTargetAtTime(vol * k * (prefs.sound ? 0.9 : 0), t, 0.1);
         wf.frequency.setTargetAtTime(400 + speed * 8, t, 0.2);
-        wg.gain.setTargetAtTime(prefs.sound ? clamp(speed / 120, 0, 1) * 0.12 * vol * k : 0, t, 0.2);
+        wg.gain.setTargetAtTime(prefs.sound ? clamp(speed / (P.engine === 'paper' ? 45 : 120), 0, 1) * (P.engine === 'paper' ? 0.08 : 0.12) * vol * k : 0, t, 0.2);
       },
       stop() { const t = a.currentTime; out.gain.setTargetAtTime(0, t, 0.05); wg.gain.setTargetAtTime(0, t, 0.05); nodes.forEach(x => { try { x.stop(t + 0.3); } catch (e) { /* */ } }); },
     };
@@ -692,11 +838,75 @@ export function mount(stage) {
       } else if (e === 'splash') { sound.splash(); for (let i = 0; i < 10; i++) fx.puff(s.pos.clone().setY(0.5), 0xffffff, 2, 1.2, new THREE.Vector3((Math.random() - 0.5) * 8, 4 + Math.random() * 4, (Math.random() - 0.5) * 8)); }
       else if (e === 'wire') { flash(p, '⚓ Caught the wire!'); sound.tone(200, 0.5, 'sawtooth', 0.1, 80); }
       else if (e === 'offdeck') { flash(p, '🚀 Off the deck!'); }
-      mission && mission.event(e.split(':')[0], { quality: e.split(':')[1], airport: s.surface });
+      else if (e === 'paperdown' || e === 'paperwet') {
+        const wet = e === 'paperwet';
+        flash(p, wet ? '💦 Splash! The paper got wet' : '📄 Landed!'); sound.bump();
+        for (let i = 0; i < 10; i++) fx.puff(s.pos.clone(), wet ? 0xffffff : 0xd8cbb0, 2, 1.4, new THREE.Vector3((Math.random() - 0.5) * 5, 2 + Math.random() * 3, (Math.random() - 0.5) * 5), 1.2, 0.7);
+        if (!(missions && missions.kind === 'paper')) p.crashAt = clock + 2.6;   // free flying: back up into the sky
+      }
+      if (missions) missions.event(e.split(':')[0], p);
     }
     s.events.length = 0;
   }
-  let mission = null;
+  let missions = null;
+  // what missions.js may use
+  function missionCtx(fx) {
+    return {
+      scene, fx, root, before: ui, sound,
+      me: () => players[0],
+      easy: () => prefs.easy,
+      now: () => { const a = net.room || net.pub; return a ? a.now() : Date.now(); },
+      myUid: () => { const a = net.room || net.pub; return a ? a.uid : 'me'; },
+      inRoom: () => !!net.room || !!(net.pub && (grp.follow || grp.mi)),
+      isHost: () => (net.room ? !!net.room.isHost : !grp.follow),
+      setMeta: m => {
+        if (net.room) { net.room.setMeta({ mission: m || null }).catch(() => {}); return; }
+        grp.mi = m || null;                                            // friends in the sky follow it from my live entry (sent once connected)
+        missions.onMeta(m);
+      },
+      // shared sky: ask friends flying near me to join (they see a Join button)
+      canAsk: () => !net.room && !!net.pub && !grp.follow && remotes.size > 0,
+      announce: inv => { grp.mi = inv || null; },                      // kept even before the shared sky has connected
+      leaveGroup: () => { grp.follow = null; grp.jn = 0; grp.rd = 0; grp.lastMi = ''; },
+      setReady: on => { grp.rd = on ? grp.jn : 0; groupTick(); },
+      others: () => {
+        const api = net.room || net.pub;
+        if (!api) return [];
+        const out = [], uid = api.uid, now = api.now();
+        for (const [pid, d] of Object.entries(net.live || {})) {
+          if (pid.startsWith(uid + '_') || !pid.endsWith('_p0') || !d || typeof d !== 'object' || typeof d.t !== 'number' || now - d.t > 12000) continue;
+          out.push({ uid: pid.split('_')[0], name: displayName(d.n, d.ty), color: d.c, ms: d.ms && typeof d.ms === 'object' ? d.ms : null, jn: d.jn || 0, rd: d.rd || 0, face: cleanFace(d.fa) || '', p: d.p, q: d.q });
+        }
+        return out;
+      },
+      myName: () => myName(),
+      hostName: () => {
+        if (!net.room) { const d = grp.follow && net.live[grp.follow + '_p0']; return (d && displayName(d.n, d.ty)) || 'Your friend'; }
+        const e = Object.entries(net.players || {}).find(([pid]) => pid.startsWith((net.hostUid || '?') + '_')); return (e && cleanName(e[1].name)) || 'The host';
+      },
+      placeMe: (spot, type) => {
+        const p = players[0]; if (!p) return;
+        if (type && p.type !== type) swapPlane(p, type);
+        placePlane(p.s, spot); p.s.crashed = 0; p.crashAt = 0; p.camInit = false; p.said = {};
+      },
+      flash: t => players[0] && flash(players[0], t),
+      levelTilt: () => { if (tilt.ok) levelHere(); },                // re-level as a mission starts (held still in the lobby / countdown)
+      swapTo: type => { const p = players[0]; if (p && p.type !== type) swapPlane(p, type); },
+      respawnMe: () => { const p = players[0]; if (p) { p.crashAt = 0; respawn(p); } },
+      invite: async () => { const ok = await inviteToSky(); if (ok && players[0]) flash(players[0], '👫 Friends asked! When they\'re flying, tap 🎯'); },
+    };
+  }
+  // change plane while flying (missions): keep the same player, HUD and controls
+  function swapPlane(p, type) {
+    scene.remove(p.model.group); scene.remove(p.tag);
+    if (p.trail) p.trail.dispose();
+    p.model.group.traverse(o => { if (o.geometry) o.geometry.dispose(); });
+    if (p.engine) p.engine.stop();
+    const np = makePlayer(p.slot, type, p.colorIdx);
+    Object.assign(p, { s: np.s, model: np.model, cockpit: np.cockpit, tag: np.tag, type, color: np.color, trail: np.trail });
+    p.engine = makeEngine(type, players.length);
+    flash(p, PLANES[type].icon + ' ' + PLANES[type].name);
+  }
 
   // ---------------------------------------------------------------- easy-mode helpers + warnings
   function helpers(p, dt) {
@@ -768,7 +978,7 @@ export function mount(stage) {
         <div class="sp-tl">
           <div class="sp-read"><span>💨</span><b class="sp-spd">0</b><small>kt</small></div>
           <div class="sp-read"><span>⛰️</span><b class="sp-alt">0</b><small>ft</small><i class="sp-vsi"></i></div>
-          <div class="sp-chips"><i class="sp-c-gear"></i><i class="sp-c-flaps"></i><i class="sp-c-brake">🅿️</i><button class="sp-c-net"></button></div>
+          <div class="sp-chips"><i class="sp-c-gear"></i><i class="sp-c-flaps"></i><i class="sp-c-brake">🅿️</i><button class="sp-c-net"></button><button class="sp-c-mis" aria-label="Missions">🎯</button><i class="sp-wind">🌬️<b>➜</b><small></small></i></div>
         </div>
         <div class="sp-pilots"></div>
         <div class="sp-place"></div>
@@ -780,16 +990,18 @@ export function mount(stage) {
           <div class="sp-near"><i class="sp-near-arrow">⬆️</i><span class="sp-near-txt"></span><b class="sp-sky"></b></div>
           <div class="sp-trb"><button class="sp-b sp-cam"></button><button class="sp-b sp-pause" aria-label="Pause">${icon('pause')}</button></div>
         </div>
-        <div class="sp-thrbar"><i></i><span>⚡</span></div>
+        <div class="sp-thrbar"><i></i><span class="sp-thricon">⚡</span></div>
         ${p.touch ? `<div class="sp-stick"><i></i></div>
           <div class="sp-thr"><div class="sp-thr-fill"></div><div class="sp-thr-knob">⚡</div></div>
-          <div class="sp-tbtns"><button data-a="gear">⚙️</button><button data-a="flaps">🪶</button><button data-a="brake" class="sp-hold">🛑</button><button data-a="smoke">💨</button>${players.length === 1 ? '<button data-a="tilt" class="sp-tilt">👆</button>' : ''}</div>` : ''}
+          <button class="sp-boostbtn" aria-label="Boost">🚀<i></i></button>
+          <div class="sp-tbtns"><button data-a="gear">⚙️</button><button data-a="flaps">🪶</button><button data-a="brake" class="sp-hold">🛑</button><button data-a="smoke">💨</button><button data-a="drop" class="sp-dropbtn">💧</button>${players.length === 1 ? '<button data-a="tilt" class="sp-tilt">👆</button>' : ''}</div>` : ''}
       </div>`);
       hudEl.appendChild(v);
       const q = s => v.querySelector(s);
       p.hud = { v, spd: q('.sp-spd'), alt: q('.sp-alt'), vsi: q('.sp-vsi'), gear: q('.sp-c-gear'), flaps: q('.sp-c-flaps'), brake: q('.sp-c-brake'), net: q('.sp-c-net'), place: q('.sp-place'), msg: q('.sp-msg'), warn: q('.sp-warn'), hint: q('.sp-hint'), map: q('.sp-map'), near: q('.sp-near'), nearTxt: q('.sp-near-txt'), nearArrow: q('.sp-near-arrow'), sky: q('.sp-sky'), cam: q('.sp-cam'), thr: q('.sp-thrbar i'), acc: 0 };
       click(q('.sp-cam'), () => cycleView(p));
       tap(q('.sp-c-net'), () => togglePilots(p));
+      tap(q('.sp-c-mis'), () => { sound.pop(); if (missions) missions.openPicker(); });
       click(q('.sp-pause'), () => pause(true));
       click(q('.sp-map'), () => { p.mapBig = !p.mapBig; v.classList.toggle('sp-bigmap', p.mapBig); });
       if (p.touch) wireTouch(p, v);
@@ -816,13 +1028,18 @@ export function mount(stage) {
     thr.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); tid = e.pointerId; thr.setPointerCapture(tid); setThr(e); });
     thr.addEventListener('pointermove', e => { if (e.pointerId === tid) setThr(e); });
     thr.addEventListener('pointerup', () => { tid = null; }); thr.addEventListener('pointercancel', () => { tid = null; });
+    const bb = v.querySelector('.sp-boostbtn');
+    if (bb) {
+      bb.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); T.boost = true; bb.classList.add('on'); });
+      for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) bb.addEventListener(ev, () => { T.boost = false; bb.classList.remove('on'); });
+    }
     v.querySelectorAll('.sp-tbtns button').forEach(b => {
       const a = b.dataset.a;
       if (a === 'brake') {
         b.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); T.brake = true; b.classList.add('on'); });
         for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) b.addEventListener(ev, () => { T.brake = false; b.classList.remove('on'); });
       } else if (a === 'tilt') {
-        b.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); if (!tilt.listening) { askTilt(); prefs.tilt = true; } else prefs.tilt = !prefs.tilt; tilt.base = tilt.pitch; savePrefs(); sound.pop(); });
+        b.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); if (!tilt.listening) { askTilt(); prefs.tilt = true; } else prefs.tilt = !prefs.tilt; if (tilt.ok) levelHere(); savePrefs(); sound.pop(); });
       } else b.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); T.actions.push(a); sound.tok(); });
     });
   }
@@ -858,6 +1075,8 @@ export function mount(stage) {
   function flash(p, text) { if (!p.hud) return; p.hud.msg.textContent = text; p.hud.msg.classList.add('show'); p.msgT = 2.2; }
 
   function updateHud(p, dt) {
+    const firing = !!missions && missions.kind === 'fire';
+    if (p.hud.firing !== firing) { p.hud.firing = firing; p.hud.v.classList.toggle('sp-firing', firing); }
     const s = p.s, P = s.P, h = p.hud;
     if (!h) return;
     if (p.msgT > 0) { p.msgT -= dt; if (p.msgT <= 0) h.msg.classList.remove('show'); }
@@ -879,8 +1098,12 @@ export function mount(stage) {
     if (h.net.textContent !== nt) h.net.textContent = nt;
     const nd = net.room || prefs.shared ? '' : 'none';
     if (h.net.style.display !== nd) h.net.style.display = nd;
-    h.thr.style.height = (s.throttle * 100) + '%';
+    const paperP = P.kind === 'paper';
+    if (h.paper !== paperP) { h.paper = paperP; h.v.classList.toggle('sp-paper', paperP); h.v.querySelector('.sp-thricon').textContent = paperP ? '🚀' : '⚡'; }
+    const lvl = paperP ? s.boostE : s.throttle;
+    h.thr.style.height = (lvl * 100) + '%';
     h.thr.classList.toggle('ab', s.ab > 0);
+    if (paperP) { h.thr.classList.toggle('low', s.boostE < 0.2); const bi = h.v.querySelector('.sp-boostbtn i'); if (bi) bi.style.height = (s.boostE * 100) + '%'; }
     h.cam.textContent = VIEW_ICON[p.view];
     h.place.textContent = placeName(s.pos.x, s.pos.z);
     // warnings
@@ -889,7 +1112,8 @@ export function mount(stage) {
     if (warn && clock - p.warnSaid > 2.5 && players.length === 1) { p.warnSaid = clock; if (s.stall) sound.tone(420, 0.35, 'square', 0.1); if (s.pullUp) speak('Pull up'); if (s.gearWarn) sound.tone(700, 0.2, 'square', 0.08); }
     // hint for new pilots
     let hint = '';
-    if (s.onGround && s.speed < 2 && s.throttle < 0.05 && P.kind !== 'heli') hint = TOUCH ? '⚡ Slide power up to go!' : '⚡ Power up: R or Shift';
+    if (P.kind === 'paper') hint = s.onGround ? '' : s.boostE > 0.98 && s.airTime < 6 ? (TOUCH ? '🚀 Hold for a boost' : '🚀 Space = boost') : '';
+    else if (s.onGround && s.speed < 2 && s.throttle < 0.05 && P.kind !== 'heli') hint = TOUCH ? '⚡ Slide power up to go!' : '⚡ Power up: R or Shift';
     else if (s.onGround && P.kind === 'heli' && s.throttle < 0.55) hint = TOUCH ? '⚡ Slide power up to lift off!' : '⚡ Lift: R or Shift';
     else if (s.onGround && s.speed > P.vr * 0.9 && !prefs.easy && P.kind !== 'heli') hint = TOUCH ? '⬇️ Pull back to take off' : '⬇️ Pull back (S / ↓) to take off';
     h.hint.textContent = hint; h.hint.classList.toggle('show', !!hint);
@@ -945,6 +1169,7 @@ export function mount(stage) {
     };
     for (const r of remotes.values()) dot(r.pos.x, r.pos.z, '#' + new THREE.Color(r.color).getHexString(), r.name);
     for (const q of players) if (q !== p) dot(q.s.pos.x, q.s.pos.z, '#' + new THREE.Color(q.color).getHexString(), '');
+    if (missions) for (const m of missions.mapPoints()) { const pt = toS(m.x, m.z); if (!inside(pt, 3)) continue; g.fillStyle = m.c; g.strokeStyle = 'rgba(0,0,0,.6)'; g.lineWidth = 1.5; g.beginPath(); g.arc(pt[0], pt[1], m.r * fs * (big ? 0.8 : 1.4), 0, 7); g.fill(); g.stroke(); }
     g.restore();
     // me (in the middle of the small map)
     g.save(); g.translate(...(big ? toS(s.pos.x, s.pos.z) : [W / 2, W / 2])); if (big) g.rotate(s.heading);
@@ -961,6 +1186,15 @@ export function mount(stage) {
     if (p.hud.near) {
       p.hud.nearTxt.textContent = `${near.icon} ${near.name} · ${nd < 1000 ? Math.round(nd) + ' m' : (nd / 1000).toFixed(1) + ' km'}`;
       p.hud.nearArrow.style.transform = `rotate(${brg}rad)`;
+      const w = st.wind, wsp = w.length(), we = p.hud.v.querySelector('.sp-wind');
+      if (we) {
+        // arrow = where the wind blows, turned to your heading (up = pushing you along)
+        const rel = (Math.atan2(w.x, -w.z) - s.heading) * 180 / Math.PI - 90;
+        we.querySelector('b').style.transform = `rotate(${Math.round(rel)}deg)`;
+        we.lastChild.textContent = Math.round(wsp * 1.944) + '';
+        we.style.display = wsp > 1.5 ? '' : 'none';
+        we.title = prefs.easy ? 'Wind (easy mode: it does not push you)' : 'Wind';
+      }
       p.hud.sky.textContent = (st.night > 0.6 ? '🌙' : st.dusk > 0.4 ? '🌅' : '') + (st.weather.rainbow > 0.3 ? '🌈' : (WEATHER_ICON[st.weather.kind] || ''));
     }
   }
@@ -1005,14 +1239,90 @@ export function mount(stage) {
       net.unsubs.push(api.onLive(l => { net.live = l; }));
     } catch (e) { net.connecting = false; console.warn('shared sky offline', e); }
   }
+  // ---------------------------------------------------------------- missions with friends in the shared sky (friends only)
+  // The host's mission rides in their own live entry (mi). An invite looks like { inv, n, until }:
+  // friends see a Join button, joining puts jn = n in their entry, then the host starts with whoever joined.
+  const grp = { follow: null, mi: null, jn: 0, lastMi: '', skip: new Set(), el: null, html: '' };
+  function groupTick() {
+    if (!net.pub || !missions || S.phase !== 'fly') { groupBanner(''); return; }
+    const now = net.pub.now();
+    const entry = u => { const d = net.live[u + '_p0']; return d && typeof d === 'object' && typeof d.t === 'number' && now - d.t < 12000 ? d : null; };
+    if (grp.follow) {
+      const d = entry(grp.follow), mi = d && d.mi && typeof d.mi === 'object' ? d.mi : null;
+      if (!d) { grp.lost = grp.lost || now; if (now - grp.lost < 20000) return; } else grp.lost = 0;   // a slow connection: wait a bit
+      if (!mi) {                                                       // they stopped (or flew off)
+        grp.follow = null; grp.jn = 0; grp.rd = 0; grp.lastMi = '';
+        missions.joinWait(null); missions.onMeta(null); groupBanner(''); return;
+      }
+      if (mi.inv) {
+        if (grp.jn !== mi.n) { grp.jn = mi.n; grp.rd = 0; }              // still with them: join their next one too (ready again)
+        groupBanner('');
+        missions.joinWait({ host: { uid: grp.follow, name: displayName(d.n, d.ty), face: cleanFace(d.fa) || '' }, inv: mi.inv, n: mi.n, ready: grp.rd === mi.n });
+        return;
+      }
+      missions.joinWait(null);
+      groupBanner('');
+      const key = JSON.stringify(mi);
+      if (key === grp.lastMi) return;
+      grp.lastMi = key;
+      if (Array.isArray(mi.who) && mi.who.includes(net.pub.uid)) missions.onMeta(mi);
+      else { grp.follow = null; grp.jn = 0; grp.rd = 0; grp.lastMi = ''; flash(players[0], '😅 Just missed it. Join the next one!'); }
+      return;
+    }
+    if (grp.mi || missions.running) { groupBanner(''); return; }
+    // a friend asking? (newest first)
+    let ask = null;
+    for (const [pid, d] of Object.entries(net.live || {})) {
+      if (!pid.endsWith('_p0') || !d || typeof d !== 'object' || typeof d.t !== 'number' || now - d.t > 12000) continue;
+      const mi = d.mi;
+      if (!mi || typeof mi !== 'object' || !mi.inv || !(mi.until > now) || grp.skip.has(mi.n)) continue;
+      if (!ask || mi.until > ask.mi.until) ask = { uid: pid.split('_')[0], d, mi };
+    }
+    if (!ask) { groupBanner(''); return; }
+    grp.ask = ask;
+    // opened from a friend's invite: join their mission straight away, no tap needed
+    if (grp.autoUntil > Date.now()) {
+      grp.autoUntil = 0; grp.follow = ask.uid; grp.jn = ask.mi.n; grp.lastMi = '';
+      flash(players[0], `✅ Joined ${displayName(ask.d.n, ask.d.ty)}'s ${missionName(ask.mi.inv)}! Get ready…`);
+      groupTick(); return;
+    }
+    groupBanner(`<span>🎯 <b>${esc(displayName(ask.d.n, ask.d.ty))}</b> wants to play <b>${esc(missionName(ask.mi.inv))}</b> together!${ask.mi.until - now < 60000 ? ` <small>${Math.max(0, Math.ceil((ask.mi.until - now) / 1000))}s</small>` : ''}</span><button data-g="join" class="go">✅ Join</button><button data-g="no">✕</button>`);
+  }
+  const esc = t => String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const missionName = id => { const m = missions && missions.MISSIONS.find(x => x.id === id); return m ? m.icon + ' ' + m.name : '🎯'; };
+  function groupBanner(html) {
+    if (!grp.el) {
+      grp.el = document.createElement('div'); grp.el.className = 'sp-minv';
+      grp.el.addEventListener('pointerdown', e => {
+        const b = e.target.closest('button'); if (!b) return;
+        e.preventDefault(); e.stopPropagation(); sound.pop();
+        const a = b.dataset.g;
+        if (a === 'join' && grp.ask) { grp.follow = grp.ask.uid; grp.jn = grp.ask.mi.n; grp.lastMi = ''; flash(players[0], '✅ Joined! Get ready…'); }
+        else if (a === 'no' && grp.ask) grp.skip.add(grp.ask.mi.n);
+        else if (a === 'leave') { grp.follow = null; grp.jn = 0; grp.rd = 0; grp.lastMi = ''; }
+        groupTick();
+      });
+      root.appendChild(grp.el);
+    }
+    if (grp.html === html) return;
+    grp.html = html; grp.el.innerHTML = html; grp.el.classList.toggle('show', !!html);
+  }
+  function groupReset() {
+    const following = grp.follow;
+    grp.follow = null; grp.jn = 0; grp.rd = 0; grp.lastMi = ''; grp.mi = null; grp.ask = null;
+    groupBanner('');
+    if (missions) missions.joinWait(null);
+    if (following && missions) missions.onMeta(null);
+  }
   function leavePublic() {
+    groupReset();
     if (!net.pub) return;
     net.unsubs.forEach(u => u && u()); net.unsubs = [];
     net.pub.leave(); net.pub = null; net.live = {};
     clearRemotes();
   }
   function clearRemotes() { for (const r of remotes.values()) disposeRemote(r); remotes.clear(); }
-  function disposeRemote(r) { scene.remove(r.model.group); scene.remove(r.tag); r.model.group.traverse(o => { if (o.geometry) o.geometry.dispose(); }); }
+  function disposeRemote(r) { if (r.trail) r.trail.dispose(); scene.remove(r.model.group); scene.remove(r.tag); r.model.group.traverse(o => { if (o.geometry) o.geometry.dispose(); }); }
 
   function netTick(dt) {
     const api = net.room || net.pub;
@@ -1024,7 +1334,9 @@ export function mount(stage) {
       net.sendAcc = 0;
       for (const p of players) {
         const name = p.slot === 0 ? myName() : '';
-        api.setLive(`${uid}_p${p.slot}`, { t: api.now(), ty: p.type, c: p.color, n: name, ...netState(p.s) });
+        const ms = missions && p.slot === 0 && (net.room || grp.mi || grp.follow) ? missions.status() : null;
+        const extra = !net.room && p.slot === 0 ? { fa: myFace(), ...(grp.mi ? { mi: grp.mi } : {}), ...(grp.follow && grp.jn ? { jn: grp.jn, ...(grp.rd === grp.jn ? { rd: grp.rd } : {}) } : {}) } : {};
+        api.setLive(`${uid}_p${p.slot}`, { t: api.now(), ty: p.type, c: p.color, n: name, ...netState(p.s), ...(ms ? { ms } : {}), ...extra });
       }
     }
     // friends' planes
@@ -1043,7 +1355,7 @@ export function mount(stage) {
         scene.add(model.group);
         const tag = nameTag(displayName(d.n, d.ty), color); scene.add(tag);
         if (!remotes.has(pid) && remotes.size < 8 && players[0]) flash(players[0], '👋 ' + displayName(d.n, d.ty));
-        r = { model, tag, type: d.ty, color, name: cleanName(d.n), pos: new THREE.Vector3(...d.p), vel: new THREE.Vector3(), quat: new THREE.Quaternion(...d.q), tq: new THREE.Quaternion(...d.q), t: 0, d, smokeT: 0 };
+        r = { trail: PLANES[d.ty].kind === 'paper' ? makeTrails(model) : null, model, tag, type: d.ty, color, name: cleanName(d.n), pos: new THREE.Vector3(...d.p), vel: new THREE.Vector3(), quat: new THREE.Quaternion(...d.q), tq: new THREE.Quaternion(...d.q), t: 0, d, smokeT: 0 };
         remotes.set(pid, r);
       }
       if (cleanName(d.n) !== r.name) { scene.remove(r.tag); r.tag = nameTag(displayName(d.n, d.ty), color); scene.add(r.tag); r.name = cleanName(d.n); }
@@ -1069,6 +1381,7 @@ export function mount(stage) {
       r.quat.slerp(r.tq, 1 - Math.exp(-dt * 8));
       r.model.group.position.copy(r.pos); r.model.group.quaternion.copy(r.quat);
       r.model.group.visible = !r.d.cr;
+      if (r.trail) r.trail.update(r.model.group, dt, r.vel.lengthSq() > 4, players[0] && players[0].cam.position);
       const P = PLANES[r.type];
       r.tag.position.copy(r.pos).add(tv.set(0, P.span * 0.15 + 3, 0));
       const inp = Array.isArray(r.d.i) ? r.d.i : [0, 0, 0];
@@ -1077,45 +1390,18 @@ export function mount(stage) {
     }
   }
 
-  // friends room: "Play with friends" (together.js) makes a room and invites linked friends
-  async function hostRoom() {
-    S.busy = true; render();
+  // ---------------------------------------------------------------- flying with friends
+  // There's ONE shared sky (friends only). "Fly with friends" just pings your friends
+  // ("Kit wants to play Sky Pilot", together.js) and puts you in the shared sky; missions
+  // together start from there (🎯: friends flying get a Join button).
+  async function inviteToSky() {
     try {
-      const room = await playTogether(GAME, () => createRoom(GAME, { state: 'fly' }));
-      S.busy = false;
-      if (!room) { render(); return; } // friends panel opened instead
-      if (!alive) { room.leave(); return; }
-      room.setMeta({ hostUid: room.uid }).catch(() => {});
-      goRoom(room);
-    } catch (e) { console.warn(e); S.busy = false; S.sad = clock + 2; render(); }
-  }
-  async function tryJoin(code) {
-    S.busy = true; render();
-    try {
-      const room = await joinRoom(GAME, code);
-      S.busy = false;
-      if (!alive) { if (room) room.leave(); return; }
-      if (!room) { S.gone = clock + 3; sound.bump(); render(); return; }
-      joined(GAME, code);
-      S.mode = 'solo';
-      goRoom(room);
-    } catch (e) { console.warn(e); S.busy = false; S.sad = clock + 2; render(); }
-  }
-  const stripHtml = () => lobbyHTML(people(net.players, net.hostUid).map(p => ({ ...p, host: true })), { hostDoing: 'flying', myUid: net.room && net.room.uid });
-  const updateStrip = () => ui.querySelectorAll('.sp-strip').forEach(e => { e.innerHTML = stripHtml(); });
-  function goRoom(room) {
-    leavePublic();
-    net.room = room; net.code = room.code; net.hostUid = room.isHost ? room.uid : '';
-    room.setPlayer(room.uid + '_p0', { joined: room.now(), ...playerInfo(true) });
-    net.unsubs.push(room.onLive(l => { net.live = l; }));
-    net.unsubs.push(room.onPlayers(pl => { net.players = pl; updateStrip(); }));
-    net.unsubs.push(room.onMeta(m => {
-      if (!m && net.room === room) { leaveRoom(true); return; }
-      if (m && m.hostUid && m.hostUid !== net.hostUid) { net.hostUid = m.hostUid; updateStrip(); }
-    }));
-    if (room.onStatus) net.unsubs.push(room.onStatus(st => { net.status = st; }));
-    S.phase = 'hangar';
-    render();
+      const code = Math.floor(Math.random() * 4096).toString(16).padStart(3, '0');
+      const r = await playTogether(GAME, async () => ({ code }));      // null: the friends panel opened (no friends yet)
+      if (!r) return false;
+      if (!prefs.shared) { prefs.shared = true; savePrefs(); }
+      return true;
+    } catch (e) { console.warn(e); return false; }
   }
   function leaveRoom(gone = false) {
     if (!net.room) return;
@@ -1123,6 +1409,7 @@ export function mount(stage) {
     leftRoom();
     net.unsubs.forEach(u => u && u()); net.unsubs = [];
     r.leave(); net.live = {}; clearRemotes();
+    if (missions) missions.onMeta(null);
     if (gone) { S.sad = clock + 2; }
     if (S.phase === 'fly' && prefs.shared) goPublic();
     render();
@@ -1165,6 +1452,7 @@ export function mount(stage) {
           if (a === 'cam') cycleView(p);
           if (a === 'smoke') { s.smoke = !s.smoke; sound.pop(); flash(p, s.smoke ? '💨 Smoke on' : '💨 Smoke off'); }
           if (a === 'pause') pause(true);
+          if (a === 'drop' && missions) missions.drop();
         }
       }
       if (pressed.includes('Escape')) pause(true);
@@ -1173,14 +1461,16 @@ export function mount(stage) {
       if (pressed.includes('KeyM')) for (const p of players) { p.mapBig = !p.mapBig; p.hud.v.classList.toggle('sp-bigmap', p.mapBig); }
       // physics (fixed steps)
       // split this frame into equal small steps (smooth: every frame moves the plane by exactly its frame time)
-      const opts = physOpts; opts.easy = prefs.easy; opts.noDie = prefs.noDie; opts.wind = sky.state.wind;
+      const opts = physOpts; opts.easy = prefs.easy; opts.noDie = prefs.noDie; opts.wind = prefs.easy ? null : sky.state.wind;   // easy: no crosswind (no crabbing sideways)
       const n = Math.min(14, Math.max(1, Math.ceil(dt / STEP))), h = dt / n;
-      for (let k = 0; k < n; k++) for (const p of players) { p.s.T = T; stepPlane(p.s, h, opts); }
+      const hold = missions && missions.frozen();      // waiting on the start line
+      if (!hold) for (let k = 0; k < n; k++) for (const p of players) { p.s.T = T; stepPlane(p.s, h, opts); }
       for (const p of players) {
         handleEvents(p);
         helpers(p, dt);
-        if (p.s.crashed && p.crashAt && clock > p.crashAt) { p.crashAt = 0; respawn(p); }
+        if ((p.s.crashed || p.s.P.kind === 'paper') && p.crashAt && clock > p.crashAt) { p.crashAt = 0; respawn(p); }
       }
+      if (missions && pressed.includes('KeyB')) missions.drop();
     } else if (S.phase === 'fly' && S.paused) pressed.includes('Escape') && pause(false);
     pressed.length = 0;
 
@@ -1191,13 +1481,15 @@ export function mount(stage) {
       m.group.visible = !s.crashed;
       animatePlane(m, { roll: s.input.roll, pitch: s.input.pitch, yaw: s.input.yaw, flaps: s.flapPos / Math.max(1, s.P.flaps.length - 1), gear: s.gear, rpm: s.rpm, lights: true, landLight: s.landLight, t: clock, ab: s.ab, steer: s.steer }, dt);
       if (p.view === 'cockpit') p.cockpit.update(s, dt);
+      if (p.trail) p.trail.update(m.group, dt, !s.onGround, p.cam.position);
       p.tag.position.copy(s.pos).add(tv.set(0, s.P.span * 0.15 + 3, 0));
       updateCamera(p, dt);
       if (p.engine) p.engine.set(s.crashed ? 0 : s.rpm, s.speed, s.ab, p.view === 'cockpit');
       updateHud(p, dt);
     }
     if (flying) {
-      netTick(dt); updateRemotes(dt);
+      if (missions && !S.paused) missions.update(dt);
+      netTick(dt); updateRemotes(dt); groupTick();
       // shared sky dropped or never connected: keep trying
       if (prefs.shared && !net.pub && !net.room && !net.connecting && clock > (net.retryAt || 0)) { net.retryAt = clock + 5; goPublic(); }
       // keep an open pilot list up to date
@@ -1222,8 +1514,10 @@ export function mount(stage) {
     scenery.update(dt, T, sky.state, cams.map(c => c.position));
     life.update(T, dt, cams.map(c => c.position));
     fx.update(dt, sky);
+    if (flying) fx.wind.update(cams[0], sky.state.wind, dt, sky.state.night > 0.6); else fx.wind.update(cams[0], new THREE.Vector3(), dt, false);
     renderer.toneMappingExposure = lerp(1.0, 1.4, sky.state.night) + sky.state.weather.haze * 0.1;
     if (sky.state.thunder) thunder(sky.state.thunder);
+    musicTick(dt);
     if (flying) rainSound(sky.state.weather.rain * (cams[0].position.y < 2200 ? 1 : 0.2));
     else rainSound(0);
 
@@ -1271,11 +1565,8 @@ export function mount(stage) {
     if (S.phase !== 'hangar') hideHangarPlane();
     if (S.phase === 'menu') menuUI();
     if (S.phase === 'hangar') hangarUI();
+    if (S.phase === 'missions') missionsUI();
     if (S.phase === 'fly' && S.paused) pauseUI();
-    if (S.phase === 'fly' && net.room) {
-      const b = el(`<div class="sp-roombadge sp-strip">${stripHtml()}</div>`);
-      ui.appendChild(b);
-    }
   }
 
   // Settings: one row per switch, a segmented Off/On control on the right.
@@ -1305,10 +1596,10 @@ export function mount(stage) {
       <p class="ui-sub">Fly anywhere on the island</p>
       <div class="ui-row sp-play">
         <button class="ui-btn primary big sp-go" data-m="solo">${icon('play')}<span>Fly</span></button>
-        ${MISSIONS.length ? '<button class="ui-btn big sp-go" data-m="missions">🎯<span>Missions</span></button>' : ''}
-        ${togetherButton()}
+        <button class="ui-btn big sp-go" data-m="missions">🎯<span>Missions</span></button>
+        ${togetherButton('Fly with friends')}
       </div>
-      ${S.busy ? '<p class="ui-sub">Joining… ⏳</p>' : ''}${S.sad > clock ? '<p class="ui-sub">Couldn\'t join that game 😢</p>' : ''}${S.gone > clock ? '<p class="ui-sub">That game has finished 👋</p>' : ''}
+
       <div class="ui-label">Settings</div>
       ${settingsHTML(['easy', 'noDie', 'shared', 'sound'])}
       <div class="ui-row sp-foot"><button class="ui-btn ghost small sp-help-btn">${icon('keyboard')}<span>Controls</span></button></div>
@@ -1316,11 +1607,22 @@ export function mount(stage) {
     wireSettings(box);
     box.querySelectorAll('.sp-go').forEach(b => click(b, () => {
       sound.pop();
-      S.mode = 'solo';
+      S.mode = 'solo'; S.mis = null; S.openMis = false;
+      if (TOUCH && prefs.tilt) askTilt();
+      S.phase = b.dataset.m === 'missions' ? 'missions' : 'hangar'; S.who = 0; render();
+    }));
+    click(box.querySelector('[data-together]'), async () => {
+      if (S.busy) return;
+      sound.pop();
+      S.busy = true;
+      const ok = await inviteToSky();
+      S.busy = false;
+      if (!alive) return;
+      if (!ok) { render(); return; }
+      S.mode = 'solo'; S.openMis = false; S.joinFriend = true;
       if (TOUCH && prefs.tilt) askTilt();
       S.phase = 'hangar'; S.who = 0; render();
-    }));
-    click(box.querySelector('[data-together]'), () => { if (S.busy) return; sound.pop(); S.mode = 'solo'; hostRoom(); });
+    });
     click(box.querySelector('.sp-help-btn'), () => { S.help = true; helpUI(); });
     ui.appendChild(box);
   }
@@ -1335,6 +1637,7 @@ export function mount(stage) {
         <tr><td>↪️ Rudder</td><td>Q E</td></tr>
         <tr><td>⚡ Power</td><td>R F &nbsp;or&nbsp; Shift Ctrl</td></tr>
         <tr><td>⚙️ Wheels</td><td>G</td></tr>
+        <tr><td>💧 Drop water (Fire Fight)</td><td>B</td></tr>
         <tr><td>🪶 Flaps</td><td>V &nbsp;( [ ] )</td></tr>
         <tr><td>🛑 Brakes</td><td>Space</td></tr>
         <tr><td>🎥 Camera</td><td>C</td></tr>
@@ -1352,32 +1655,72 @@ export function mount(stage) {
     ui.appendChild(box);
   }
 
+  // Missions from the menu: pick the mission first, then a plane that can do it, then Just me / With friends
+  function missionsUI() {
+    const best = (() => { try { return JSON.parse(localStorage.getItem('sky-pilot-missions') || '{}') || {}; } catch (e) { return {}; } })();
+    const box = el(`<div class="ui-overlay sp-mpickov"><div class="ui-panel wide">
+      <div class="ui-kicker">Sky Pilot</div><h2 class="ui-title">🎯 Pick a mission</h2>
+      <p class="ui-sub">Play on your own, or with friends as a team</p>
+      <div class="sp-mcards">${missions.MISSIONS.map(m => `<button class="ui-choice sp-mpick" data-id="${m.id}">
+        <span class="i">${m.icon}</span><b>${m.name}</b><small class="sp-mtag">${m.tag}</small><small>${m.desc}</small><small class="sp-mpl">${m.pl}</small>
+        <small class="sp-mbest">${best[m.id] ? '⭐'.repeat(best[m.id]) : '☆☆☆'}</small></button>`).join('')}</div>
+      <div class="ui-row"><button class="ui-btn ghost sp-back">${icon('back')}<span>Back</span></button></div></div></div>`);
+    box.querySelectorAll('.sp-mpick').forEach(b => click(b, () => {
+      sound.pop();
+      const m = missions.MISSIONS.find(x => x.id === b.dataset.id);
+      S.mis = m.id;
+      const pl = prefs.pl[0];
+      if (!m.planes.includes(pl.type)) { pl.type = m.planes[0]; savePrefs(); }
+      S.phase = 'hangar'; render();
+    }));
+    click(box.querySelector('.sp-back'), () => { sound.pop(); S.mis = null; S.phase = 'menu'; render(); });
+    ui.appendChild(box);
+  }
+  async function goMission(friends) {
+    if (friends) {
+      if (S.busy) return;
+      S.busy = true;
+      const ok = await inviteToSky();                                     // friends get "Kit wants to play"
+      S.busy = false;
+      if (!alive || !ok) { render(); return; }
+    }
+    S.misFriends = friends;
+    hideHangarPlane(); startFlying();
+  }
+
   function hangarUI() {
     const who = 0;
     const pl = prefs.pl[who];
+    const mis = S.mis && missions ? missions.MISSIONS.find(m => m.id === S.mis) : null;
+    const order = mis ? PLANE_ORDER.filter(t => mis.planes.includes(t)) : PLANE_ORDER;
+    if (!order.includes(pl.type)) pl.type = order[0];
     showHangarPlane(pl.type, pl.color);
     const starts = startsFor(pl.type);
     if (!starts.find(s => s.id === prefs.start)) prefs.start = starts[0].id;
     const box = el(`<div class="ui-overlay sp-hangar"><div class="ui-panel wide left sp-hcard">
-      <div class="sp-hhead"><div><div class="ui-kicker">Sky Pilot · Hangar</div><h2 class="ui-title">Choose your plane</h2></div>
-        ${net.room ? `<div class="sp-strip sp-hstrip">${stripHtml()}</div>` : ''}</div>
-      <div class="ui-choices tight sp-planes">${PLANE_ORDER.map(t => `<button class="ui-choice sp-pcard ${pl.type === t ? 'on' : ''}" data-t="${t}"><span class="i">${PLANES[t].icon}</span>${PLANES[t].name}<small>${'★'.repeat(PLANES[t].stars)}${'☆'.repeat(Math.max(0, 3 - PLANES[t].stars))}</small></button>`).join('')}</div>
+      <div class="sp-hhead"><div><div class="ui-kicker">${mis ? `🎯 Mission: ${mis.icon} ${mis.name}` : 'Sky Pilot · Hangar'}</div><h2 class="ui-title">${mis ? (order.length > 1 ? 'Choose your plane' : `You fly ${PLANES[order[0]].icon} ${PLANES[order[0]].name}`) : 'Choose your plane'}</h2></div>
+        ${S.joinFriend ? '<p class="ui-sub sp-hjoin">👫 Pick a plane and fly: your friends are in the sky!</p>' : ''}</div>
+      <div class="ui-choices tight sp-planes">${order.map(t => `<button class="ui-choice sp-pcard ${pl.type === t ? 'on' : ''}" data-t="${t}"><span class="i">${PLANES[t].icon}</span>${PLANES[t].name}<small>${'★'.repeat(PLANES[t].stars)}${'☆'.repeat(Math.max(0, 3 - PLANES[t].stars))}</small></button>`).join('')}</div>
       <div class="sp-hrow">
         <div class="sp-hcol"><div class="ui-label">Colour</div>
           <div class="sp-colors">${LIVERIES.map((c, i) => `<button class="sp-col ${pl.color === i ? 'on' : ''}" data-c="${i}" aria-label="Colour ${i + 1}" style="background:#${new THREE.Color(c).getHexString()}"></button>`).join('')}</div></div>
-        <div class="sp-hcol"><div class="ui-label">Start at</div>
-          <div class="sp-starts">${starts.map(s => `<button class="ui-choice sp-start ${prefs.start === s.id ? 'on' : ''}" data-s="${s.id}" title="${s.name}"><span class="i">${s.icon}</span><small>${s.name}</small></button>`).join('')}</div></div>
+        ${mis ? '' : `<div class="sp-hcol"><div class="ui-label">Start at</div>
+          <div class="sp-starts">${starts.map(s => `<button class="ui-choice sp-start ${prefs.start === s.id ? 'on' : ''}" data-s="${s.id}" title="${s.name}"><span class="i">${s.icon}</span><small>${s.name}</small></button>`).join('')}</div></div>`}
       </div>
       <div class="ui-row sp-foot">
         <button class="ui-btn ghost sp-back" aria-label="Back">${icon('back')}<span>Back</span></button>
-        <button class="ui-btn primary big sp-fly" aria-label="Fly">${icon('play')}<span>Fly</span></button>
+        ${mis ? `<div class="ui-row"><button class="ui-btn big sp-solo">🧑<span>Just me</span></button><button class="ui-btn primary big sp-friends">👫<span>With friends</span></button></div>`
+          : `<button class="ui-btn primary big sp-fly" aria-label="Fly">${icon('play')}<span>Fly</span></button>`}
       </div>
+      ${mis && S.busy ? '<p class="ui-sub">👫 Asking friends…</p>' : ''}
     </div></div>`);
     box.querySelectorAll('.sp-pcard').forEach(b => click(b, () => { sound.pop(); pl.type = b.dataset.t; savePrefs(); render(); }));
     box.querySelectorAll('.sp-col').forEach(b => click(b, () => { sound.pop(); pl.color = +b.dataset.c; savePrefs(); render(); }));
     box.querySelectorAll('.sp-start').forEach(b => click(b, () => { sound.pop(); prefs.start = b.dataset.s; savePrefs(); render(); }));
-    click(box.querySelector('.sp-back'), () => { sound.pop(); if (net.room) leaveRoom(); S.phase = 'menu'; render(); });
+    click(box.querySelector('.sp-back'), () => { sound.pop(); if (net.room) leaveRoom(); S.phase = mis ? 'missions' : 'menu'; render(); });
     click(box.querySelector('.sp-fly'), () => { sound.pop(); hideHangarPlane(); startFlying(); });
+    click(box.querySelector('.sp-solo'), () => { sound.pop(); goMission(false); });
+    click(box.querySelector('.sp-friends'), () => { sound.pop(); goMission(true); });
     ui.appendChild(box);
   }
 
@@ -1394,13 +1737,13 @@ export function mount(stage) {
         <button class="ui-btn primary big sp-resume" aria-label="Keep flying">${icon('play')}<span>Resume</span></button>
         <button class="ui-btn sp-respawn" aria-label="Start again">${icon('retry')}<span>Start again</span></button>
         <button class="ui-btn sp-plane">🛩️<span>Change plane</span></button>
+        <button class="ui-btn sp-pmis">🎯<span>Missions</span></button>
       </div>
       <div class="ui-label">Settings</div>
       ${settingsHTML(['easy', 'noDie', 'shared', 'guide', 'sound'])}
       <div class="ui-row sp-foot">
         <div class="ui-row">
           <button class="ui-btn ghost sp-quit" aria-label="Quit">${icon('home')}<span>Quit</span></button>
-          ${net.room ? `<button class="ui-btn ghost sp-leave" aria-label="Leave">${icon('leave')}<span>Leave friends</span></button>` : ''}
         </div>
         <button class="ui-btn ghost small sp-helpb" aria-label="Keys">${icon('keyboard')}<span>Controls</span></button>
       </div>
@@ -1411,14 +1754,15 @@ export function mount(stage) {
       render();
     });
     click(box.querySelector('.sp-resume'), () => pause(false));
+    click(box.querySelector('.sp-pmis'), () => { pause(false); if (missions) missions.openPicker(); });
     click(box.querySelector('.sp-respawn'), () => { players.forEach(respawn); pause(false); });
     click(box.querySelector('.sp-plane'), () => { stopFlying(); S.phase = 'hangar'; render(); });
     click(box.querySelector('.sp-helpb'), () => helpUI());
-    click(box.querySelector('.sp-leave'), () => { leaveRoom(); render(); });
-    click(box.querySelector('.sp-quit'), () => { stopFlying(); if (net.room) leaveRoom(); S.phase = 'menu'; render(); });
+    click(box.querySelector('.sp-quit'), () => { stopFlying(); leftRoom(); S.joinFriend = false; S.phase = 'menu'; render(); });
     ui.appendChild(box);
   }
   function stopFlying() {
+    if (missions) missions.setFlying(false);
     removePlayers(); leavePublic(); clearRemotes(); S.paused = false; keepAwake(false);
     for (const set of world.fx.ringSets) set.forEach(r => { r.visible = false; });
     rainSound(0);
@@ -1431,17 +1775,36 @@ export function mount(stage) {
       else if (!on && wakeLock) { wakeLock.release(); wakeLock = null; }
     } catch (e) { /* not supported */ }
   }
-  const onVisible = () => { if (S.phase === 'fly' && document.visibilityState === 'visible') keepAwake(true); };
+  const music = { el: null, vol: 0 };
+  function musicTick(dt) {
+    const want = S.phase === 'fly' && !S.paused && prefs.sound && document.visibilityState === 'visible' && !!players[0] && players[0].s.P.kind === 'paper';
+    if (want && !music.el) {
+      try { music.el = new Audio(new URL('./music/calm.mp3', import.meta.url).href); music.el.loop = true; music.el.volume = 0; music.el.preload = 'auto'; } catch (e) { return; }
+    }
+    if (!music.el) return;
+    music.vol += ((want ? 0.42 : 0) - music.vol) * Math.min(1, dt * (want ? 0.6 : 2));
+    music.el.volume = clamp(music.vol, 0, 1);
+    if (want && music.el.paused) music.el.play().catch(() => {});
+    if (!want && music.vol < 0.01 && !music.el.paused) music.el.pause();
+  }
+  // phones only start sound after a tap
+  const musicKick = () => { if (music.el && music.el.paused && music.vol > 0) music.el.play().catch(() => {}); };
+  addEventListener('pointerdown', musicKick); addEventListener('keydown', musicKick);
+  const onVisible = () => { if (S.phase === 'fly' && document.visibilityState === 'visible') keepAwake(true); if (music.el && document.visibilityState !== 'visible') music.el.pause(); };
   document.addEventListener('visibilitychange', onVisible);
 
-  if (PARAMS.has('spdebug')) window.__sp = () => ({ S, tilt, players, world, net, remotes, prefs, scene, renderer, startFlying, setMode: m => { S.mode = m; } });
+  if (PARAMS.has('spdebug')) window.__sp = () => ({ S, tilt, missions, music, players, world, net, remotes, prefs, scene, renderer, startFlying, setMode: m => { S.mode = m; } });
 
   return () => {
     alive = false;
     cancelAnimationFrame(raf);
     try { if (world) stopFlying(); } catch (e) { /* */ }
+    try { if (missions) missions.dispose(); } catch (e) { /* */ }
     if (net.room) leaveRoom();
+    leftRoom();
     removeEventListener('keydown', onKeyDown);
+    removeEventListener('pointerdown', musicKick); removeEventListener('keydown', musicKick);
+    if (music.el) { music.el.pause(); music.el.src = ''; }
     removeEventListener('keyup', onKeyUp);
     removeEventListener('blur', onBlur);
     removeEventListener('deviceorientation', onOrient);

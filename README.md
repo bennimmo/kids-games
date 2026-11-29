@@ -1,6 +1,6 @@
 # Kids Games 🎮
 
-Simple browser games for kids (aimed at ages 4–6).
+Simple browser games for kids (aimed at ages 4–12).
 
 ## Play
 Live at GitHub Pages: https://bennimmo.github.io/kids-games/
@@ -77,7 +77,7 @@ Then open http://localhost:8000
 3D flight simulator with an easy mode. Built with three.js.
 - Plane detail: pilots you can see through real window openings, painted liveries (registrations, stripes, panel lines, doors, "SUNNY AIR" + sun logo, jet star insignia and 77, "RESCUE" heli), antennas, pitot tubes, exhausts, radial engine cylinders, float rudders, flap fairings, wingtip missiles, ejection seat, rotor hub, searchlight, tail rotor guard.
 - 5 aircraft: 🛩️ Sky Cub (easy), 🌊 Splash (seaplane, lands on water), 🚁 Whirly (helicopter), ✈️ Jumbo Jet, 🚀 Zoom Jet (fast and agile: loops and rolls, in easy mode only above ~1000 ft; carrier catapult + arrestor wire). 8 colours.
-- Towns are blob shaped with street grids (tall in the middle, houses at the edges): Sunny Town, Snow Village, Oasis, Farm Village, Palm Bay, Fishport, Lakeside, plus ~30 hamlets and a castle on a hill. Roads and the railway (Forest Farm - Sunny Town - Oasis - Desert Strip) are carved into the ground with gentle slopes: cuttings, embankments, bridges over deep dips, tunnels through big hills.
+- Towns are blob shaped with street grids (tall in the middle, houses at the edges): Sunny Town, Snow Village, Oasis, Farm Village, Palm Bay, Fishport, Lakeside, plus ~30 hamlets and a castle on a hill. Rock spires (solid, ~500 in clusters) stand in the forests, hills and desert (`SPIRES`). Sunny Town has two wide avenues kept clear for flying (towers line them, glass sky bridges cross over, towers stand in the road so the hoops slalom round them, a gate at each end; `cityRuns()` in island.js). Roads and the railway (Forest Farm - Sunny Town - Oasis - Desert Strip) are carved into the ground with gentle slopes: cuttings, embankments, bridges over deep dips, tunnels through big hills.
 - One island: snowy mountains (north), desert with pyramids (east), forest + farms + Duck Lake (west), Sunny Town + beaches + ferris wheel + lighthouse (south), carrier and small islands at sea.
 - 4 airports with real markings, edge/approach lights, running strobes and PAPI lights (2 red + 2 white = right glide path). Hospital roof helipad, harbour for the seaplane.
 - Start on a runway or ☁️ in the sky (lined up to land at Sunny Bay).
@@ -91,6 +91,15 @@ Then open http://localhost:8000
 - Keys (always pilot style: ↑ = nose down, ↓ = nose up): W S / ↑ ↓ nose, A D / ← → roll, Q E rudder, R F / Shift Ctrl power, G wheels, V flaps ([ ]), Space brakes, C camera, X smoke, M map, Esc pause, Backspace restart. Gamepads work.
 - Touch: stick (left), power slider (right), ⚙️ 🪶 🛑 💨 buttons, 📱 tilt to fly (one tap on 👆).
 - 👫 Fly with friends (child safety: you only ever see saved friends, never strangers): friends who are flying show up in your sky (planes + name tags, no chat). Each device writes its plane to its own area (`games/sky-pilot/rooms/public_<uid>/live/<uid>_p0`) and only listens to its saved friends' areas (`kg-friends`); a plane shows only if both have saved each other. Time and weather come from the server clock. Tap the 👫 chip (or T) for the list of friends flying: tap one to jump in just behind them with the same speed and angles. Turn off in the menu.
+- 📄 Paper Plane (hangar, also free flying): a giant white paper plane with two white wing-tip trails. Own glide physics (height → speed, ~9:1 glide, too slow = nose drops), boost bar, starts high in the sky or over the mountain top. Touch down and you're put back up after a moment. Calm background music while flying it: the soundtrack of [Glider](https://glider.game/), used with permission (`games/sky-pilot/music/calm.mp3`).
+- 🎯 Missions (menu, 🎯 chip or pause): solo, or with friends in a "Play with friends" room (never strangers). The host picks; everyone gets a 3-2-1 countdown on the server clock.
+  - Menu 🎯 Missions: pick the mission first, then a plane that can do it (Ring Race / Landing: engine planes, Fire Fight: Splash, Paper Plane: paper plane), then 🧑 Just me or 👫 With friends (friends get an invite and join automatically; same lobby as every game: everyone presses I'm ready, the host's Start unlocks when all are ready; joiners send `jn` + `rd`). Joining with the wrong plane swaps it automatically.
+  - 👫 Together: missions are team games. Friends flying in the same sky (friends only) get a Join button when you start one (the host's mission rides in their own live entry: `mi` = invite `{inv, n, until}` then the mission; joiners send `jn`). One team score (stars from the team average), +5 each for passing the same ring/hoop within 5 s of a friend, and in Paper Plane a friend still gliding carries you back into the air (twice). No private rooms: multiplayer is the one shared sky (friends only). Menu 👫 Fly with friends pings your friends (together.js invite) and puts you in the shared sky; an invite link opens the hangar with the shared sky on.
+  - ⭕ Ring Race: a course of target rings past island places (made from a seed, same for everyone), low over the land (~50 m) with a ring under a bridge between two pillars. About half the races go through Sunny Town: a line of smaller rings down the avenue between the towers. Points for how close to the middle you fly (10 / 6 / 3 / 1); miss one and you just carry on.
+  - 🔥 Fire Fight (team): everyone flies the Splash water bomber (tank + doors + scoop probes). Skim the water to fill up, press 💧 / B over a fire; a blue ring shows where the water lands. The host counts every drop and puts fires out for all.
+  - 📄 Paper Plane: no engine. Glide through an endless trail of small hoops, right down among the tree tops (~15–20 m up, weaving round rock spires, hillsides and buildings, through gaps between mountains, under bridges, down the Sunny Town avenue between the towers and under its sky bridges (starts a few km from town; the city comes round again every ~45 hoops), made from the seed as you go: picks valleys round the hills, avoids the high peaks, the sea and places it has already been, never into a hill; hoops shrink slowly to 75%). Space / 🚀 = boost: the bar empties while held and refills slowly; hoops refill it (10 = +35%). Touch anything and the flight is over. Score = distance flown / 10 + hoop points. Calm music plays.
+  - 🛬 Landing Contest: three approaches (Sunny Bay, Desert Strip, Forest Farm). Score /100 each: soft 40, on the green box 30, in the middle 20, straight 10, bounce -10.
+  - Sync: room meta `mission = { id, n, seed, at, who, fires?, over? }`; each plane sends `ms = { n, sc, k, dn, t, h, dr }`. Best stars saved on the device.
 - 🔑 Friends: picture-code rooms, just you and your friends (8×/sec).
 - Missions: ready for later (`missions.js` explains the hooks). The 🎯 menu button appears once `MISSIONS` has some.
 - Test params: `?sptime=<seconds>` fixes the time of day (0–900), `?spq=low|mid|high` quality, `?spdebug` adds `window.__sp()`.
@@ -182,7 +191,9 @@ Draw lines with your finger/mouse so the monster truck gets to the flag 🏁.
 - 📸 saves a PNG. Last 20 girls kept in the browser ("My girls"). Bump `LOOK_VERSION` in `look.js` on breaking changes; older saves just disappear.
 - 😊 Face / 👗 Clothes switch: zoom out to the whole girl and dress her (tops, bottoms, dresses, shoes and socks, bags, bracelets). A dress hides the top and bottoms; putting either back on takes the dress off.
 - 👭 Play with friends (uses `js/engine/net.js`): make a room or join with 3 pictures. Everyone makes their own girl; your girl and one friend's girl show big side by side, others as small faces to tap. 🎉 Show off sends confetti to everyone. Friends' girls are checked by `sanitizeLook()` before drawing.
-- Files: `items.js` (data), `draw.js` (SVG), `look.js` (state + actions), `gallery.js`, `online.js` (friends), `game.js` (screens).
+- 🎵 Background music: the calm Glider soundtrack from Sky Pilot (`../sky-pilot/music/calm.mp3`), soft (quieter while it sleeps), pauses when the app is hidden. ⚙️ → 🔊 Music on/off (saved, `kg-axie-music`).
+- Icons: buttons, needs, coins, wardrobe tabs and the games menu use drawn SVG icons (`icons.js`, `ic(name)`); shop/tray pictures reuse the `art.js` drawings (`thumb(id)`). Clothes still show as emoji in the wardrobe grid.
+- Files: `items.js` (data), `icons.js`, `draw.js` (SVG), `look.js` (state + actions), `gallery.js`, `online.js` (friends), `game.js` (screens).
 
 ### 💥 Tank Tantrum (`games/tank-tantrum/`)
 Take turns to drive, aim and fire silly weapons. Last tank standing wins 🏆.
@@ -190,11 +201,12 @@ Take turns to drive, aim and fire silly weapons. Last tank standing wins 🏆.
 - Keys: ← → drive, ↑ ↓ aim, hold Space for power, Q / E change weapon.
 - 14 weapons: shell, rubber chicken (bounces), cupcake cluster, smelly sock (homing), mole missile (digs), grumpy cloud (rains 3 turns), custard wall, giant boot, whoopee blast (big push), shrink ray, magnet mine, teleport toilet, firework party, yo-yo bomb (drills out, BOOM, zooms back, BOOM).
 - 🌬️ Wind is OFF by default; switch it on in "Who's playing?" or the online room (host). When on it changes every turn. Crates drop with extra weapons or ❤️. Ground blows up, tanks fall, water = out.
+- Same gravity and the same full power on every map (`MAX_SPEED` in `sim.js`), whatever the map or number of tanks, so skill carries over. When zoomed out, the camera pulls back to keep high shots in view; an arrow shows any above the screen.
 - Shots pass through ground within 75 of your tank (`MUZZLE_GRACE`), so a bit of hill in front of you doesn't blow you up.
 - Bigger maps for more tanks: 2–3 tanks 2000 wide, 4 = 2600, 5 = 3000, 6 = 3400, 7 = 3800, 8 = 4200 (`mapWidth` in `sim.js`).
 - 📱 Play here: up to 4 tanks, each a person (pass the iPad) or 🤖 Easy / Tricky.
 - 👫 Online: picture-code rooms, up to 6 tanks, host can add 🤖. After a game the next one starts by itself in 15 s with everyone still in the room (host: ▶ Play now or 👥 Room). 🏠 and 🚪 ask first, so nobody leaves by accident. Only shots are sent; every device runs the same game from the same seed (`sim.js` has no DOM, fixed time step, own random numbers, no trig). After each shot the shooter sends the tanks' state; anything out of step is nudged back.
-- Maps: grass, snow, candy, moon (low gravity). Tank maker: colour, hat, flag (saved). Your tank's name is your home-screen name. Players sharing one screen are Kit-1, Kit-2… (no typing). Online, "Players on this screen" (1–4) adds shared-screen tanks; up to 8 tanks in a room.
+- Maps: grass, snow, candy, moon. Tank maker: colour, hat, flag (saved). Your tank's name is your home-screen name. Players sharing one screen are Kit-1, Kit-2… (no typing). Online, "Players on this screen" (1–4) adds shared-screen tanks; up to 8 tanks in a room.
 - 🎬 Replay when a tank is knocked out, and a victory dance.
 - `?ttdebug` puts `window.__tt()` in the console.
 - Ground art (`ground.js`): rock layers, roots, pebbles, and buried dinosaur skeletons, fossils and silly things per map. Looks only, made from the map seed so friends see the same.
@@ -243,3 +255,36 @@ For age 2+. Tap balloons to pop them. No losing, no timer.
 - Big tap areas, palm slaps ignored
 - Nothing floats in the bottom middle (Android app-switch bar). Balloons there pop in higher up instead
 - Grown-ups: hold 🏠 for a second to exit (a quick tap does nothing)
+
+## 🥪 Sandwich Maker (`games/sandwich`)
+- The Stullensimulator by Gregor Weichbrodt (stulle.app), copied from his site with his permission.
+- Runs in a frame from `games/sandwich/app/` (his built files; paths made relative).
+- Sandwiches save on this device (IndexedDB, `app/local-store.js`), not on his server. `app/meine.html` = Meine Stullen.
+- `app/_astro/share.*.js` is ours: keep/upload/share go to the device instead of `/api/photos`.
+
+### 🦎 Axie Pals (`games/axie/`)
+Look after your own axolotl (like a Tamagotchi). Saved on this device (`kg-axie`).
+- New pet: pick egg colour (6), name, level. Tap the egg 6 times to hatch.
+- Needs: 🍤 food, 🧽 clean, ⚽ fun, 💤 sleep. Real time, gentle: they go down while the game is closed (asleep 8pm–7am), but never below the level's floor. Never dies; just sulks.
+- Levels: 🐣 Easy = birthday every day, always grows. 🐥 Medium = every 2 days, grows only when needs are OK on average. 🦅 Hard = every 3 days, every need must be OK, needs drop 2× faster.
+- Feed (🪱 🦐 🟤 🧁). 3 cakes = tummy ache → 💊 medicine. Poo comes after eating: tap it to scoop. 🧽 rub the glass to clean. 💡/🌙 lights = sleep. Tap/stroke it to tickle. Tap the water for a bubble it chases.
+- Birthdays: cake (tap to blow), a present (`GIFTS` in `items.js`), auto photo. Grows: Baby → Little → Kid → Big kid → Grown-up.
+- 🪙 Coins are kept small (`COINS` in `items.js`): care max 12/day, bubble pop pays 1 per 3 bubbles (max 10) for the first 3 games a day, +5 hello bonus a day, +15 each birthday. Shop and wardrobe things unlock on birthdays (`age` in `SHOP` / `WARDROBE` / `PATTERNS`, colours on birthday 2); locked ones show 🔒 🎂N, new ones ✨, and the party says what's new. 🎁 Things: put toys/decor in the tank, 🛒 shop. 📸 album (last 24).
+- 👗 Wardrobe: live preview + tabs 🎩 hats, 👓 glasses, 🧣 neck, 🎒 back (cape, wings, backpack, balloon), ✨ patterns (spots, stripes, hearts, stars, sparkle, rainbow), 🎨 colour (30 🪙 each new colour), ⭐ 3 saved outfits. Buy → wear; tap again = take off (kept). Chips under the preview = what it's wearing (tap ✖). 🎂 = birthday-only. Prices in `WARDROBE` / `PATTERNS` (`items.js`). Friends see your outfit on playdates.
+- 👫 Playdate (`playdate.js`): tap 👫 → pick friends → they get the invite and their axolotl swims into your tank (name tag, colour, clothes, size). Visitors see the host's decor.
+  - Each device moves its own axolotl (`live/<pid>.p`, ~7×/sec). Food, bubbles, tickles (tap a friend's axolotl) and 🎮 bubble pop (starts for everyone) are numbered events in `live/<pid>.ev`. Needs and coins never leave the device.
+  - Friends make it happier (fun goes up), a 📸 playdate photo is taken after 5 s.
+  - 👫 menu in a playdate = things to do together: 🤗 Hug (all swim to the middle, hearts), 💃 Dance party (10 s, disco lights, beat), 🏁 Swim race (starts 3.5 s later on the server clock; tap to swim, lanes by player; finish times `rfin` decide the medals; ends 8 s after the first finish or 30 s), ❌⭕ Noughts & crosses against a friend (ask → ✔/✖, moves as `ttt` events, `tttFriend` in `minigames.js`), 🎁 Send a treat (food drops in front of their axolotl), 🫧 Bubble pop. 👫 again → End playdate / Go home.
+  - Needs `axie` in the game list in `database.rules.json` (paste the rules into Firebase).
+  - Test: `?axdebug&net=local`, `__axie.host()` in one tab, open `#/axie?join=<code>` in another.
+- 🎮 Games menu (`minigames.js`): 🫧 Bubble pop, ❌⭕ Noughts & crosses (vs the axolotl), 🐚 Find me! (shell game), 🃏 Memory (take turns), 🎵 Copy me (Simon). It gets cleverer as it grows (`skill(age)`; more shells, pairs, longer tunes). All games share the 3 coin games a day: win 6, draw 3, lose 1.
+- Next: walks.
+- Art: the axolotl is drawn along a wavy spine (body + see-through fins bend as it swims). Main tank things, tank friends, food and the ball are hand-drawn in `art.js` (100×100 box, floor at y=50); anything without a drawing falls back to its emoji.
+- Files: `items.js` (data), `pet.js` (state + time, no drawing), `draw.js` (tank, axolotl, clothes), `art.js` (tank things), `minigames.js`, `playdate.js`, `game.js` (screens, input, UI).
+
+## Junk Stack (`games/junk-stack/`)
+- A boat brings 3 bits of junk. Tap one: the crane lifts it above the tower. Then press anywhere and drag to move it; let go to drop. Keep stacking.
+- Anything in the sea = game over. Score = tallest height reached. Windier above 8 m.
+- Each kind of junk is always the same size; trickier shapes the more you stack (`junkSequence` in `items.js`). Drawings in `art.js` (drawn once into a picture, then reused). Sea creatures, sky things and the UFO: `scenery.js` (looks only).
+- Race friends (`online.js`): same seed = same junk for all, 3 minutes, splash = out, tallest wins. Friends' towers show live down the left.
+- Needs `junk-stack` in the game list in `database.rules.json` (paste the rules into Firebase).
