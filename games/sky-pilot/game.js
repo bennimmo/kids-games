@@ -131,7 +131,7 @@ export function mount(stage) {
       if (inviteCode) {                     // a friend asked: into the shared sky with them
         joined(GAME, inviteCode);
         if (!prefs.shared) { prefs.shared = true; savePrefs(); }
-        S.mode = 'solo'; S.joinFriend = true; startFlying();             // straight into the sky: missions with them show a Join button
+        S.mode = 'solo'; S.joinFriend = true; grp.autoUntil = Date.now() + 5 * 60000; startFlying();             // straight into the sky: missions with them show a Join button
         if (players[0]) flash(players[0], '👫 Flying with friends! Wait for a ✅ Join button');
       }
     } catch (e) {
@@ -854,12 +854,12 @@ export function mount(stage) {
       isHost: () => (net.room ? !!net.room.isHost : !grp.follow),
       setMeta: m => {
         if (net.room) { net.room.setMeta({ mission: m || null }).catch(() => {}); return; }
-        grp.mi = net.pub && m ? m : null;                              // friends in the sky follow it from my live entry
+        grp.mi = m || null;                                            // friends in the sky follow it from my live entry (sent once connected)
         missions.onMeta(m);
       },
       // shared sky: ask friends flying near me to join (they see a Join button)
       canAsk: () => !net.room && !!net.pub && !grp.follow && remotes.size > 0,
-      announce: inv => { grp.mi = net.pub && inv ? inv : null; },
+      announce: inv => { grp.mi = inv || null; },                      // kept even before the shared sky has connected
       leaveGroup: () => { grp.follow = null; grp.jn = 0; grp.lastMi = ''; },
       others: () => {
         const api = net.room || net.pub;
@@ -1270,6 +1270,12 @@ export function mount(stage) {
     }
     if (!ask) { groupBanner(''); return; }
     grp.ask = ask;
+    // opened from a friend's invite: join their mission straight away, no tap needed
+    if (grp.autoUntil > Date.now()) {
+      grp.autoUntil = 0; grp.follow = ask.uid; grp.jn = ask.mi.n; grp.lastMi = '';
+      flash(players[0], `✅ Joined ${displayName(ask.d.n, ask.d.ty)}'s ${missionName(ask.mi.inv)}! Get ready…`);
+      groupTick(); return;
+    }
     groupBanner(`<span>🎯 <b>${esc(displayName(ask.d.n, ask.d.ty))}</b> wants to play <b>${esc(missionName(ask.mi.inv))}</b> together!${ask.mi.until - now < 60000 ? ` <small>${Math.max(0, Math.ceil((ask.mi.until - now) / 1000))}s</small>` : ''}</span><button data-g="join" class="go">✅ Join</button><button data-g="no">✕</button>`);
   }
   const esc = t => String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));

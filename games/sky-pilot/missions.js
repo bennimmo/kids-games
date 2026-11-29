@@ -333,7 +333,7 @@ export function createMissions(ctx) {
     const sec = Math.max(0, Math.ceil((lobby.until - ctx.now()) / 1000));
     const html = `<div class="ui-overlay sp-mlobby"><div class="ui-panel">
       <div class="ui-kicker">${def.icon} ${def.name}</div><h2 class="ui-title">👫 Asking friends…</h2>
-      <p class="ui-sub">${lobby.wait ? 'Your friends got a message. When they\'re flying they tap <b>✅ Join</b>. Start when everyone is here!' : `Friends flying near you can tap <b>Join</b>. Starting in ${sec}s`}</p>
+      <p class="ui-sub">${lobby.wait ? 'Your friends got a message. When they tap it they join you here (if they\'re already flying they tap <b>✅ Join</b>). Start when everyone is here!' : `Friends flying near you can tap <b>Join</b>. Starting in ${sec}s`}</p>
       <div class="sp-mlist">${[`<div class="sp-mrow me"><span>✈️</span><b>${esc(ctx.myName() || 'You')}</b><i>ready</i></div>`, ...names.map(nm => `<div class="sp-mrow"><span>✅</span><b>${esc(nm)}</b><i>joined!</i></div>`)].join('')}</div>
       <div class="ui-row"><button class="ui-btn primary big sp-lgo">▶️ ${lobby.wait && !names.length ? 'Start on my own' : 'Start now'}</button><button class="ui-btn ghost sp-lno">Cancel</button></div></div></div>`;
     if (H.ov._lobby === html) return;
