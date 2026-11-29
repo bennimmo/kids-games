@@ -9,7 +9,7 @@
 // scenery.js (airports, towns, trees, landmarks), life.js (boats, cars, planes, birds, whales),
 // planes.js (aircraft data + models), cockpit.js (inside view), physics.js (flight model), missions.js (Ring Race, Fire Fight, Landing Contest).
 import * as THREE from '../../js/vendor/three.module.min.js';
-import { myName, cleanName } from '../../js/engine/profile.js';
+import { myName, cleanName, myFace, cleanFace } from '../../js/engine/profile.js';
 import { sound, audioCtx } from '../../js/engine/sound.js';
 import { joinPublic, serverNow, friendUids } from '../../js/engine/net.js';
 import { togetherButton, playTogether, takeJoinCode, joined, leftRoom } from '../../js/engine/together.js';
@@ -860,14 +860,15 @@ export function mount(stage) {
       // shared sky: ask friends flying near me to join (they see a Join button)
       canAsk: () => !net.room && !!net.pub && !grp.follow && remotes.size > 0,
       announce: inv => { grp.mi = inv || null; },                      // kept even before the shared sky has connected
-      leaveGroup: () => { grp.follow = null; grp.jn = 0; grp.lastMi = ''; },
+      leaveGroup: () => { grp.follow = null; grp.jn = 0; grp.rd = 0; grp.lastMi = ''; },
+      setReady: on => { grp.rd = on ? grp.jn : 0; groupTick(); },
       others: () => {
         const api = net.room || net.pub;
         if (!api) return [];
         const out = [], uid = api.uid, now = api.now();
         for (const [pid, d] of Object.entries(net.live || {})) {
           if (pid.startsWith(uid + '_') || !pid.endsWith('_p0') || !d || typeof d !== 'object' || typeof d.t !== 'number' || now - d.t > 12000) continue;
-          out.push({ uid: pid.split('_')[0], name: displayName(d.n, d.ty), color: d.c, ms: d.ms && typeof d.ms === 'object' ? d.ms : null, jn: d.jn || 0, p: d.p, q: d.q });
+          out.push({ uid: pid.split('_')[0], name: displayName(d.n, d.ty), color: d.c, ms: d.ms && typeof d.ms === 'object' ? d.ms : null, jn: d.jn || 0, rd: d.rd || 0, face: cleanFace(d.fa) || '', p: d.p, q: d.q });
         }
         return out;
       },
@@ -1242,21 +1243,22 @@ export function mount(stage) {
       const d = entry(grp.follow), mi = d && d.mi && typeof d.mi === 'object' ? d.mi : null;
       if (!d) { grp.lost = grp.lost || now; if (now - grp.lost < 20000) return; } else grp.lost = 0;   // a slow connection: wait a bit
       if (!mi) {                                                       // they stopped (or flew off)
-        grp.follow = null; grp.jn = 0; grp.lastMi = '';
-        missions.onMeta(null); groupBanner(''); return;
+        grp.follow = null; grp.jn = 0; grp.rd = 0; grp.lastMi = '';
+        missions.joinWait(null); missions.onMeta(null); groupBanner(''); return;
       }
       if (mi.inv) {
-        if (grp.jn !== mi.n) grp.jn = mi.n;                            // still with them: join their next one too
-        if (!missions.running) groupBanner(`<span>⏳ Waiting for <b>${esc(displayName(d.n, d.ty))}</b> to start ${esc(missionName(mi.inv))}…</span><button data-g="leave">✕</button>`);
-        else groupBanner('');
+        if (grp.jn !== mi.n) { grp.jn = mi.n; grp.rd = 0; }              // still with them: join their next one too (ready again)
+        groupBanner('');
+        missions.joinWait({ host: { uid: grp.follow, name: displayName(d.n, d.ty), face: cleanFace(d.fa) || '' }, inv: mi.inv, n: mi.n, ready: grp.rd === mi.n });
         return;
       }
+      missions.joinWait(null);
       groupBanner('');
       const key = JSON.stringify(mi);
       if (key === grp.lastMi) return;
       grp.lastMi = key;
       if (Array.isArray(mi.who) && mi.who.includes(net.pub.uid)) missions.onMeta(mi);
-      else { grp.follow = null; grp.jn = 0; grp.lastMi = ''; flash(players[0], '😅 Just missed it. Join the next one!'); }
+      else { grp.follow = null; grp.jn = 0; grp.rd = 0; grp.lastMi = ''; flash(players[0], '😅 Just missed it. Join the next one!'); }
       return;
     }
     if (grp.mi || missions.running) { groupBanner(''); return; }
@@ -1289,7 +1291,7 @@ export function mount(stage) {
         const a = b.dataset.g;
         if (a === 'join' && grp.ask) { grp.follow = grp.ask.uid; grp.jn = grp.ask.mi.n; grp.lastMi = ''; flash(players[0], '✅ Joined! Get ready…'); }
         else if (a === 'no' && grp.ask) grp.skip.add(grp.ask.mi.n);
-        else if (a === 'leave') { grp.follow = null; grp.jn = 0; grp.lastMi = ''; }
+        else if (a === 'leave') { grp.follow = null; grp.jn = 0; grp.rd = 0; grp.lastMi = ''; }
         groupTick();
       });
       root.appendChild(grp.el);
@@ -1299,8 +1301,9 @@ export function mount(stage) {
   }
   function groupReset() {
     const following = grp.follow;
-    grp.follow = null; grp.jn = 0; grp.lastMi = ''; grp.mi = null; grp.ask = null;
+    grp.follow = null; grp.jn = 0; grp.rd = 0; grp.lastMi = ''; grp.mi = null; grp.ask = null;
     groupBanner('');
+    if (missions) missions.joinWait(null);
     if (following && missions) missions.onMeta(null);
   }
   function leavePublic() {
@@ -1324,7 +1327,7 @@ export function mount(stage) {
       for (const p of players) {
         const name = p.slot === 0 ? myName() : '';
         const ms = missions && p.slot === 0 && (net.room || grp.mi || grp.follow) ? missions.status() : null;
-        const extra = !net.room && p.slot === 0 ? { ...(grp.mi ? { mi: grp.mi } : {}), ...(grp.follow && grp.jn ? { jn: grp.jn } : {}) } : {};
+        const extra = !net.room && p.slot === 0 ? { fa: myFace(), ...(grp.mi ? { mi: grp.mi } : {}), ...(grp.follow && grp.jn ? { jn: grp.jn, ...(grp.rd === grp.jn ? { rd: grp.rd } : {}) } : {}) } : {};
         api.setLive(`${uid}_p${p.slot}`, { t: api.now(), ty: p.type, c: p.color, n: name, ...netState(p.s), ...(ms ? { ms } : {}), ...extra });
       }
     }

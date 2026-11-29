@@ -14,6 +14,8 @@ import * as THREE from '../../js/vendor/three.module.min.js';
 import { PLANES } from './planes.js';
 import { AIRPORTS, TOWNS, LANDMARKS, LAKE, ROADS, terrainHeight, surfaceAt, runwayPoint, runwayLocal, biomeAt, solidHeight, cityRuns, SPIRES } from './island.js';
 import { rng, clamp } from './noise.js';
+import { lobbyHTML, waitHTML, notReady, startLabel } from '../../js/engine/together.js';
+import { myFace } from '../../js/engine/profile.js';
 
 export const MISSIONS = [
   { id: 'rings', name: 'Ring Race', icon: '⭕', tag: '👫 Solo or team', desc: 'Fly through the middle of each ring. Closer to the middle = more points. Missed one? Keep going!', planes: ['cub', 'splash', 'whirly', 'jumbo', 'zoom'], pl: '✈️ Any plane with an engine' },
@@ -308,52 +310,71 @@ export function createMissions(ctx) {
     if (!ctx.isHost()) return;
     const now = ctx.now();
     // friends flying in the same sky: ask them first (they tap Join), then start with whoever said yes
-    if (ctx.canAsk && ctx.canAsk() && !lobby) {
-      const n = (Math.floor(now / 1000) % 1e8) * 10 + Math.floor(Math.random() * 10);
-      lobby = { id, n, until: now + 15000, prev: run ? run.who.filter(u => u !== ctx.myUid()) : [] };
-      ctx.announce({ inv: id, n, until: lobby.until });
-      pickerOpen = false;
-      lobbyShow();
-      return;
-    }
+    if (ctx.canAsk && ctx.canAsk() && !lobby) { pickerOpen = false; begin(id, true); return; }
     go(id, [ctx.myUid(), ...ctx.others().map(o => o.uid)]);
   }
-  // from the menu: Just me, or With friends (wait in the sky for them to join, start when ready)
+  // ------------------------------------------------------------ getting ready together (same as every game: I'm ready, then the host starts)
+  // Host: lobby = { id, n }. Friends join (jn = n) and press I'm ready (rd = n). Start unlocks when everyone's ready.
   function begin(id, friends) {
     if (!friends) { go(id, [ctx.myUid()]); return; }
     const now = ctx.now(), n = (Math.floor(now / 1000) % 1e8) * 10 + Math.floor(Math.random() * 10);
-    lobby = { id, n, until: now + 30 * 60000, prev: [], wait: true };
-    ctx.announce({ inv: id, n, until: lobby.until });
+    lobby = { id, n };
+    ctx.announce({ inv: id, n, until: now + 30 * 60000 });
     lobbyShow();
   }
   const joiners = () => (lobby ? [...new Set(ctx.others().filter(o => o.jn === lobby.n).map(o => o.uid))] : []);
+  const doing = id => `getting ${DEF[id].icon} ${DEF[id].name} ready`;
+  function lobbyPeople() {
+    const seen = new Set(), list = [{ uid: ctx.myUid(), name: ctx.myName() || 'You', face: myFace() || '🙂', host: true, ready: true }];
+    for (const o of ctx.others()) if (o.jn === lobby.n && !seen.has(o.uid)) { seen.add(o.uid); list.push({ uid: o.uid, name: o.name, face: o.face || '🙂', ready: o.rd === lobby.n }); }
+    return list;
+  }
   function lobbyShow() {
     if (!lobby) return;
-    const def = DEF[lobby.id], j = joiners(), names = ctx.others().filter(o => j.includes(o.uid)).map(o => o.name);
-    const sec = Math.max(0, Math.ceil((lobby.until - ctx.now()) / 1000));
-    const html = `<div class="ui-overlay sp-mlobby"><div class="ui-panel">
-      <div class="ui-kicker">${def.icon} ${def.name}</div><h2 class="ui-title">👫 Asking friends…</h2>
-      <p class="ui-sub">${lobby.wait ? 'Your friends got a message. When they tap it they join you here (if they\'re already flying they tap <b>✅ Join</b>). Start when everyone is here!' : `Friends flying near you can tap <b>Join</b>. Starting in ${sec}s`}</p>
-      <div class="sp-mlist">${[`<div class="sp-mrow me"><span>✈️</span><b>${esc(ctx.myName() || 'You')}</b><i>ready</i></div>`, ...names.map(nm => `<div class="sp-mrow"><span>✅</span><b>${esc(nm)}</b><i>joined!</i></div>`)].join('')}</div>
-      <div class="ui-row"><button class="ui-btn primary big sp-lgo">▶️ ${lobby.wait && !names.length ? 'Start on my own' : 'Start now'}</button><button class="ui-btn ghost sp-lno">Cancel</button></div></div></div>`;
-    if (H.ov._lobby === html) return;
-    H.ov._lobby = html;
-    openOverlay(html);
-    tapBtn('.sp-lgo', () => lobbyGo());
+    const def = DEF[lobby.id], list = lobbyPeople();
+    const lock = notReady(list).length || list.length < 2 ? startLabel(list) : '';
+    const key = JSON.stringify([lobby.n, list.map(p => [p.uid, p.name, p.ready]), lock]);
+    if (H.ov._lobby === key) return;
+    H.ov._lobby = key;
+    openOverlay(`<div class="ui-overlay sp-mlobby"><div class="ui-panel">
+      <div class="ui-kicker">${def.icon} ${def.name}</div><h2 class="ui-title">👫 Play together</h2>
+      <p class="ui-sub">Your friends got a message. When everyone says <b>I'm ready</b>, press Start.</p>
+      ${lobbyHTML(list, { hostDoing: doing(lobby.id), myUid: ctx.myUid() })}
+      <div class="ui-row"><button class="ui-btn ghost sp-lno">Cancel</button>
+        ${list.length < 2 ? '<button class="ui-btn sp-lsolo">🧑 Play on my own</button>' : ''}
+        <button class="ui-btn primary big sp-lgo ${lock ? 'tg-locked' : ''}" ${lock ? 'disabled' : ''}>▶️ Start</button></div>
+      ${lock ? `<p class="ui-sub">${lock}</p>` : ''}</div></div>`);
+    tapBtn('.sp-lgo', () => { if (!notReady(lobbyPeople()).length && lobbyPeople().length > 1) lobbyGo(); });
+    tapBtn('.sp-lsolo', () => lobbyGo());
     tapBtn('.sp-lno', () => { lobby = null; H.ov._lobby = ''; ctx.announce(null); closeOverlay(); });
   }
-  function lobbyTick() {
-    if (!lobby) return;
-    const j = joiners();
-    // everyone from last time is back (or time's up): go
-    if (ctx.now() >= lobby.until || (lobby.prev.length && lobby.prev.every(u => j.includes(u)))) lobbyGo();
-    else lobbyShow();
-  }
+  function lobbyTick() { if (lobby) lobbyShow(); }
   function lobbyGo() {
     if (!lobby) return;
-    const { id } = lobby, j = joiners();
+    const { id } = lobby, j = lobbyPeople().filter(p => !p.host).map(p => p.uid);
     lobby = null; H.ov._lobby = '';
     go(id, [ctx.myUid(), ...j]);
+  }
+  // a friend who joined: waiting for the host, with the I'm ready button. jw = { host: {uid, name, face}, inv, n, ready }
+  let jw = null;
+  function joinWait(w) {
+    if (!w) { if (jw) { jw = null; if (H.ov._jw) { H.ov._jw = ''; closeOverlay(); } } return; }
+    jw = w;
+    const host = { uid: w.host.uid, name: w.host.name, face: w.host.face || '🙂', host: true };
+    const list = [host];
+    for (const o of ctx.others()) if (o.uid !== host.uid && o.jn === w.n) list.push({ uid: o.uid, name: o.name, face: o.face || '🙂', ready: o.rd === w.n });
+    list.push({ uid: ctx.myUid(), name: ctx.myName() || 'You', face: myFace() || '🙂', ready: !!w.ready });
+    const key = JSON.stringify([w.n, list.map(p => [p.uid, p.name, p.ready])]);
+    if (H.ov._jw === key) return;
+    H.ov._jw = key;
+    const def = DEF[w.inv] || DEF.rings;
+    openOverlay(`<div class="ui-overlay sp-mlobby"><div class="ui-panel">
+      <div class="ui-kicker">${def.icon} ${def.name}</div><h2 class="ui-title">👫 Play together</h2>
+      ${lobbyHTML(list, { hostDoing: doing(def.id), myUid: ctx.myUid(), showComing: false })}
+      ${waitHTML(host, doing(def.id), !!w.ready)}
+      <div class="ui-row"><button class="ui-btn ghost sp-jleave">Leave</button></div></div></div>`);
+    tapBtn('[data-ready]', () => ctx.setReady(!w.ready));
+    tapBtn('.sp-jleave', () => { ctx.leaveGroup(); joinWait(null); });
   }
   function go(id, uids) {
     const now = ctx.now();
@@ -368,6 +389,7 @@ export function createMissions(ctx) {
   // ------------------------------------------------------------ a run
   function startRun(m) {
     if (run) endRun();
+    jw = null; H.ov._jw = '';
     closeOverlay();
     const def = DEF[m.id];
     const me = ctx.myUid();
@@ -1098,13 +1120,14 @@ export function createMissions(ctx) {
     onMeta,
     openPicker,
     begin: (id, friends) => begin(id, friends),
+    joinWait,
     stop: stopMission,
     drop,
     update,
     get running() { return !!run; },
     get kind() { return run ? run.def.id : ''; },
     // planes wait on the start line during the countdown (and solo while picking)
-    frozen: () => (run && run.part && run.phase === 'count') || (pickerOpen && !ctx.inRoom()) || !!lobby,
+    frozen: () => (run && run.part && run.phase === 'count') || (pickerOpen && !ctx.inRoom()) || !!lobby || !!jw,
     event(name, p) { if (run && run.def.id === 'land') landEvent(name, p); else if (run && run.def.id === 'paper') paperEvent(name, p); },
     respawnSpot() { return run && run.part && run.phase !== 'over' && !run.dn ? run.spot : null; },
     // sent with my plane
