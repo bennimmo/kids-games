@@ -234,3 +234,4 @@
 .sp-minv button { flex: none; border: 0; border-radius: 12px; padding: 10px 14px; font: 800 17px inherit; color: #fff; background: rgba(255,255,255,.16); cursor: pointer; touch-action: manipulation; }
 .sp-minv button.go { background: #2fb760; }
 @media (max-height: 500px) { .sp-minv { top: 70px; font-size: 15px; } }
+.sp-mpick .sp-mpl { font-weight: 800; opacity: 1; color: #8ec5ff; }

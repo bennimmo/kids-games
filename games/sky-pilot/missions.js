@@ -16,10 +16,10 @@ import { AIRPORTS, TOWNS, LANDMARKS, LAKE, ROADS, terrainHeight, surfaceAt, runw
 import { rng, clamp } from './noise.js';
 
 export const MISSIONS = [
-  { id: 'rings', name: 'Ring Race', icon: '⭕', tag: '🏁 Race', desc: 'Fly through the middle of each ring. Closer to the middle = more points. Missed one? Keep going!' },
-  { id: 'fire', name: 'Fire Fight', icon: '🔥', tag: '👫 Team', desc: 'Skim the lake in the Splash to fill up with water, then drop it on the forest fires.' },
-  { id: 'paper', name: 'Paper Plane', icon: '📄', tag: '🕊️ Glide', desc: 'No engine! Glide low through hoops over forests and hills, as far as you can. Space / 🚀 = boost. Hoops refill it.' },
-  { id: 'land', name: 'Landing Contest', icon: '🛬', tag: '🏁 Contest', desc: 'Three landings. Soft, on the green box, in the middle and straight wins.' },
+  { id: 'rings', name: 'Ring Race', icon: '⭕', tag: '👫 Solo or team', desc: 'Fly through the middle of each ring. Closer to the middle = more points. Missed one? Keep going!', planes: ['cub', 'splash', 'whirly', 'jumbo', 'zoom'], pl: '✈️ Any plane with an engine' },
+  { id: 'fire', name: 'Fire Fight', icon: '🔥', tag: '👫 Solo or team', desc: 'Skim the lake in the Splash to fill up with water, then drop it on the forest fires.', planes: ['splash'], pl: '🛩️ The Splash' },
+  { id: 'paper', name: 'Paper Plane', icon: '📄', tag: '👫 Solo or team', desc: 'No engine! Glide low through hoops over forests and hills, as far as you can. Space / 🚀 = boost. Hoops refill it.', planes: ['paper'], pl: '📄 The paper plane' },
+  { id: 'land', name: 'Landing Contest', icon: '🛬', tag: '👫 Solo or team', desc: 'Three landings. Soft, on the green box, in the middle and straight wins.', planes: ['cub', 'splash', 'whirly', 'jumbo', 'zoom'], pl: '✈️ Any plane with an engine' },
 ];
 const DEF = Object.fromEntries(MISSIONS.map(m => [m.id, m]));
 const D = Math.PI / 180;
@@ -318,6 +318,14 @@ export function createMissions(ctx) {
     }
     go(id, [ctx.myUid(), ...ctx.others().map(o => o.uid)]);
   }
+  // from the menu: Just me, or With friends (wait in the sky for them to join, start when ready)
+  function begin(id, friends) {
+    if (!friends) { go(id, [ctx.myUid()]); return; }
+    const now = ctx.now(), n = (Math.floor(now / 1000) % 1e8) * 10 + Math.floor(Math.random() * 10);
+    lobby = { id, n, until: now + 30 * 60000, prev: [], wait: true };
+    ctx.announce({ inv: id, n, until: lobby.until });
+    lobbyShow();
+  }
   const joiners = () => (lobby ? [...new Set(ctx.others().filter(o => o.jn === lobby.n).map(o => o.uid))] : []);
   function lobbyShow() {
     if (!lobby) return;
@@ -325,9 +333,9 @@ export function createMissions(ctx) {
     const sec = Math.max(0, Math.ceil((lobby.until - ctx.now()) / 1000));
     const html = `<div class="ui-overlay sp-mlobby"><div class="ui-panel">
       <div class="ui-kicker">${def.icon} ${def.name}</div><h2 class="ui-title">👫 Asking friends…</h2>
-      <p class="ui-sub">Friends flying near you can tap <b>Join</b>. Starting in ${sec}s</p>
+      <p class="ui-sub">${lobby.wait ? 'Your friends got a message. When they\'re flying they tap <b>✅ Join</b>. Start when everyone is here!' : `Friends flying near you can tap <b>Join</b>. Starting in ${sec}s`}</p>
       <div class="sp-mlist">${[`<div class="sp-mrow me"><span>✈️</span><b>${esc(ctx.myName() || 'You')}</b><i>ready</i></div>`, ...names.map(nm => `<div class="sp-mrow"><span>✅</span><b>${esc(nm)}</b><i>joined!</i></div>`)].join('')}</div>
-      <div class="ui-row"><button class="ui-btn primary big sp-lgo">▶️ Start now</button><button class="ui-btn ghost sp-lno">Cancel</button></div></div></div>`;
+      <div class="ui-row"><button class="ui-btn primary big sp-lgo">▶️ ${lobby.wait && !names.length ? 'Start on my own' : 'Start now'}</button><button class="ui-btn ghost sp-lno">Cancel</button></div></div></div>`;
     if (H.ov._lobby === html) return;
     H.ov._lobby = html;
     openOverlay(html);
@@ -366,6 +374,7 @@ export function createMissions(ctx) {
     const who = Array.isArray(m.who) ? m.who : [me];
     const idx = Math.max(0, who.indexOf(me));
     const part = who.includes(me) || m.id === 'fire';
+    if (part && ctx.swapTo && def.planes && !def.planes.includes(ctx.me().type)) ctx.swapTo(def.planes[0]);   // the right plane for the job
     run = { m, def, n: m.n, who, idx, part, phase: 'count', sc: 0, k: 0, bonus: 0, tk: {}, passT: {}, myT: {}, rescues: 0, dn: 0, t: 0, h: 0, dr: [], drId: 0, group: new THREE.Group(), lastSec: -1, endCheck: 0, pushT: 0, fx: [] };
     scene.add(run.group);
     if (m.id === 'rings') setupRings(); else if (m.id === 'fire') setupFire(); else if (m.id === 'paper') setupPaper(); else setupLand();
@@ -1062,7 +1071,7 @@ export function createMissions(ctx) {
     pickerOpen = true;
     const host = ctx.isHost(), best = loadBest();
     const cards = MISSIONS.map(m => `<button class="ui-choice sp-mpick" data-id="${m.id}" ${host ? '' : 'disabled'}>
-      <span class="i">${m.icon}</span><b>${m.name}</b><small class="sp-mtag">${m.tag}</small><small>${m.desc}</small>
+      <span class="i">${m.icon}</span><b>${m.name}</b><small class="sp-mtag">${m.tag}</small><small>${m.desc}</small><small class="sp-mpl">${m.pl}</small>
       <small class="sp-mbest">${best[m.id] ? '⭐'.repeat(best[m.id]) : '☆☆☆'}</small></button>`).join('');
     openOverlay(`<div class="ui-overlay sp-mpickov"><div class="ui-panel wide">
       <div class="ui-kicker">Sky Pilot</div><h2 class="ui-title">🎯 Missions</h2>
@@ -1088,13 +1097,14 @@ export function createMissions(ctx) {
     MISSIONS,
     onMeta,
     openPicker,
+    begin: (id, friends) => begin(id, friends),
     stop: stopMission,
     drop,
     update,
     get running() { return !!run; },
     get kind() { return run ? run.def.id : ''; },
     // planes wait on the start line during the countdown (and solo while picking)
-    frozen: () => (run && run.part && run.phase === 'count') || (pickerOpen && !ctx.inRoom()),
+    frozen: () => (run && run.part && run.phase === 'count') || (pickerOpen && !ctx.inRoom()) || !!lobby,
     event(name, p) { if (run && run.def.id === 'land') landEvent(name, p); else if (run && run.def.id === 'paper') paperEvent(name, p); },
     respawnSpot() { return run && run.part && run.phase !== 'over' && !run.dn ? run.spot : null; },
     // sent with my plane

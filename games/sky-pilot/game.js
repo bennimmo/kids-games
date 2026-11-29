@@ -131,7 +131,8 @@ export function mount(stage) {
       if (inviteCode) {                     // a friend asked: into the shared sky with them
         joined(GAME, inviteCode);
         if (!prefs.shared) { prefs.shared = true; savePrefs(); }
-        S.mode = 'solo'; S.joinFriend = true; S.phase = 'hangar'; render();
+        S.mode = 'solo'; S.joinFriend = true; startFlying();             // straight into the sky: missions with them show a Join button
+        if (players[0]) flash(players[0], '👫 Flying with friends! Wait for a ✅ Join button');
       }
     } catch (e) {
       console.error(e);
@@ -574,8 +575,12 @@ export function mount(stage) {
     if (prefs.shared && !net.room) goPublic();
     keepAwake(true);
     render();
-    if (missions) { missions.setFlying(true); if (S.openMis) missions.openPicker(); }
-    S.openMis = false;
+    if (missions) {
+      missions.setFlying(true);
+      if (S.mis) missions.begin(S.mis, !!S.misFriends);
+      else if (S.openMis) missions.openPicker();
+    }
+    S.openMis = false; S.mis = null; S.misFriends = false;
   }
 
   // pick a start spot nobody else is sitting on (shared sky: planes don't bump into each other)
@@ -877,6 +882,7 @@ export function mount(stage) {
         placePlane(p.s, spot); p.s.crashed = 0; p.crashAt = 0; p.camInit = false; p.said = {};
       },
       flash: t => players[0] && flash(players[0], t),
+      swapTo: type => { const p = players[0]; if (p && p.type !== type) swapPlane(p, type); },
       respawnMe: () => { const p = players[0]; if (p) { p.crashAt = 0; respawn(p); } },
       invite: async () => { const ok = await inviteToSky(); if (ok && players[0]) flash(players[0], '👫 Friends asked! When they\'re flying, tap 🎯'); },
     };
@@ -1264,7 +1270,7 @@ export function mount(stage) {
     }
     if (!ask) { groupBanner(''); return; }
     grp.ask = ask;
-    groupBanner(`<span>🎯 <b>${esc(displayName(ask.d.n, ask.d.ty))}</b> wants to play <b>${esc(missionName(ask.mi.inv))}</b> together! <small>${Math.max(0, Math.ceil((ask.mi.until - now) / 1000))}s</small></span><button data-g="join" class="go">✅ Join</button><button data-g="no">✕</button>`);
+    groupBanner(`<span>🎯 <b>${esc(displayName(ask.d.n, ask.d.ty))}</b> wants to play <b>${esc(missionName(ask.mi.inv))}</b> together!${ask.mi.until - now < 60000 ? ` <small>${Math.max(0, Math.ceil((ask.mi.until - now) / 1000))}s</small>` : ''}</span><button data-g="join" class="go">✅ Join</button><button data-g="no">✕</button>`);
   }
   const esc = t => String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const missionName = id => { const m = missions && missions.MISSIONS.find(x => x.id === id); return m ? m.icon + ' ' + m.name : '🎯'; };
@@ -1542,6 +1548,7 @@ export function mount(stage) {
     if (S.phase !== 'hangar') hideHangarPlane();
     if (S.phase === 'menu') menuUI();
     if (S.phase === 'hangar') hangarUI();
+    if (S.phase === 'missions') missionsUI();
     if (S.phase === 'fly' && S.paused) pauseUI();
   }
 
@@ -1583,10 +1590,9 @@ export function mount(stage) {
     wireSettings(box);
     box.querySelectorAll('.sp-go').forEach(b => click(b, () => {
       sound.pop();
-      S.mode = 'solo';
-      S.openMis = b.dataset.m === 'missions';
+      S.mode = 'solo'; S.mis = null; S.openMis = false;
       if (TOUCH && prefs.tilt) askTilt();
-      S.phase = 'hangar'; S.who = 0; render();
+      S.phase = b.dataset.m === 'missions' ? 'missions' : 'hangar'; S.who = 0; render();
     }));
     click(box.querySelector('[data-together]'), async () => {
       if (S.busy) return;
@@ -1632,32 +1638,72 @@ export function mount(stage) {
     ui.appendChild(box);
   }
 
+  // Missions from the menu: pick the mission first, then a plane that can do it, then Just me / With friends
+  function missionsUI() {
+    const best = (() => { try { return JSON.parse(localStorage.getItem('sky-pilot-missions') || '{}') || {}; } catch (e) { return {}; } })();
+    const box = el(`<div class="ui-overlay sp-mpickov"><div class="ui-panel wide">
+      <div class="ui-kicker">Sky Pilot</div><h2 class="ui-title">🎯 Pick a mission</h2>
+      <p class="ui-sub">Play on your own, or with friends as a team</p>
+      <div class="sp-mcards">${missions.MISSIONS.map(m => `<button class="ui-choice sp-mpick" data-id="${m.id}">
+        <span class="i">${m.icon}</span><b>${m.name}</b><small class="sp-mtag">${m.tag}</small><small>${m.desc}</small><small class="sp-mpl">${m.pl}</small>
+        <small class="sp-mbest">${best[m.id] ? '⭐'.repeat(best[m.id]) : '☆☆☆'}</small></button>`).join('')}</div>
+      <div class="ui-row"><button class="ui-btn ghost sp-back">${icon('back')}<span>Back</span></button></div></div></div>`);
+    box.querySelectorAll('.sp-mpick').forEach(b => click(b, () => {
+      sound.pop();
+      const m = missions.MISSIONS.find(x => x.id === b.dataset.id);
+      S.mis = m.id;
+      const pl = prefs.pl[0];
+      if (!m.planes.includes(pl.type)) { pl.type = m.planes[0]; savePrefs(); }
+      S.phase = 'hangar'; render();
+    }));
+    click(box.querySelector('.sp-back'), () => { sound.pop(); S.mis = null; S.phase = 'menu'; render(); });
+    ui.appendChild(box);
+  }
+  async function goMission(friends) {
+    if (friends) {
+      if (S.busy) return;
+      S.busy = true;
+      const ok = await inviteToSky();                                     // friends get "Kit wants to play"
+      S.busy = false;
+      if (!alive || !ok) { render(); return; }
+    }
+    S.misFriends = friends;
+    hideHangarPlane(); startFlying();
+  }
+
   function hangarUI() {
     const who = 0;
     const pl = prefs.pl[who];
+    const mis = S.mis && missions ? missions.MISSIONS.find(m => m.id === S.mis) : null;
+    const order = mis ? PLANE_ORDER.filter(t => mis.planes.includes(t)) : PLANE_ORDER;
+    if (!order.includes(pl.type)) pl.type = order[0];
     showHangarPlane(pl.type, pl.color);
     const starts = startsFor(pl.type);
     if (!starts.find(s => s.id === prefs.start)) prefs.start = starts[0].id;
     const box = el(`<div class="ui-overlay sp-hangar"><div class="ui-panel wide left sp-hcard">
-      <div class="sp-hhead"><div><div class="ui-kicker">Sky Pilot · Hangar</div><h2 class="ui-title">Choose your plane</h2></div>
+      <div class="sp-hhead"><div><div class="ui-kicker">${mis ? `🎯 Mission: ${mis.icon} ${mis.name}` : 'Sky Pilot · Hangar'}</div><h2 class="ui-title">${mis ? (order.length > 1 ? 'Choose your plane' : `You fly ${PLANES[order[0]].icon} ${PLANES[order[0]].name}`) : 'Choose your plane'}</h2></div>
         ${S.joinFriend ? '<p class="ui-sub sp-hjoin">👫 Pick a plane and fly: your friends are in the sky!</p>' : ''}</div>
-      <div class="ui-choices tight sp-planes">${PLANE_ORDER.map(t => `<button class="ui-choice sp-pcard ${pl.type === t ? 'on' : ''}" data-t="${t}"><span class="i">${PLANES[t].icon}</span>${PLANES[t].name}<small>${'★'.repeat(PLANES[t].stars)}${'☆'.repeat(Math.max(0, 3 - PLANES[t].stars))}</small></button>`).join('')}</div>
+      <div class="ui-choices tight sp-planes">${order.map(t => `<button class="ui-choice sp-pcard ${pl.type === t ? 'on' : ''}" data-t="${t}"><span class="i">${PLANES[t].icon}</span>${PLANES[t].name}<small>${'★'.repeat(PLANES[t].stars)}${'☆'.repeat(Math.max(0, 3 - PLANES[t].stars))}</small></button>`).join('')}</div>
       <div class="sp-hrow">
         <div class="sp-hcol"><div class="ui-label">Colour</div>
           <div class="sp-colors">${LIVERIES.map((c, i) => `<button class="sp-col ${pl.color === i ? 'on' : ''}" data-c="${i}" aria-label="Colour ${i + 1}" style="background:#${new THREE.Color(c).getHexString()}"></button>`).join('')}</div></div>
-        <div class="sp-hcol"><div class="ui-label">Start at</div>
-          <div class="sp-starts">${starts.map(s => `<button class="ui-choice sp-start ${prefs.start === s.id ? 'on' : ''}" data-s="${s.id}" title="${s.name}"><span class="i">${s.icon}</span><small>${s.name}</small></button>`).join('')}</div></div>
+        ${mis ? '' : `<div class="sp-hcol"><div class="ui-label">Start at</div>
+          <div class="sp-starts">${starts.map(s => `<button class="ui-choice sp-start ${prefs.start === s.id ? 'on' : ''}" data-s="${s.id}" title="${s.name}"><span class="i">${s.icon}</span><small>${s.name}</small></button>`).join('')}</div></div>`}
       </div>
       <div class="ui-row sp-foot">
         <button class="ui-btn ghost sp-back" aria-label="Back">${icon('back')}<span>Back</span></button>
-        <button class="ui-btn primary big sp-fly" aria-label="Fly">${icon('play')}<span>Fly</span></button>
+        ${mis ? `<div class="ui-row"><button class="ui-btn big sp-solo">🧑<span>Just me</span></button><button class="ui-btn primary big sp-friends">👫<span>With friends</span></button></div>`
+          : `<button class="ui-btn primary big sp-fly" aria-label="Fly">${icon('play')}<span>Fly</span></button>`}
       </div>
+      ${mis && S.busy ? '<p class="ui-sub">👫 Asking friends…</p>' : ''}
     </div></div>`);
     box.querySelectorAll('.sp-pcard').forEach(b => click(b, () => { sound.pop(); pl.type = b.dataset.t; savePrefs(); render(); }));
     box.querySelectorAll('.sp-col').forEach(b => click(b, () => { sound.pop(); pl.color = +b.dataset.c; savePrefs(); render(); }));
     box.querySelectorAll('.sp-start').forEach(b => click(b, () => { sound.pop(); prefs.start = b.dataset.s; savePrefs(); render(); }));
-    click(box.querySelector('.sp-back'), () => { sound.pop(); if (net.room) leaveRoom(); S.phase = 'menu'; render(); });
+    click(box.querySelector('.sp-back'), () => { sound.pop(); if (net.room) leaveRoom(); S.phase = mis ? 'missions' : 'menu'; render(); });
     click(box.querySelector('.sp-fly'), () => { sound.pop(); hideHangarPlane(); startFlying(); });
+    click(box.querySelector('.sp-solo'), () => { sound.pop(); goMission(false); });
+    click(box.querySelector('.sp-friends'), () => { sound.pop(); goMission(true); });
     ui.appendChild(box);
   }
 
