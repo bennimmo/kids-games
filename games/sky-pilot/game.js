@@ -333,15 +333,22 @@ export function mount(stage) {
 
   // tilt (phones / tablets, one pilot)
   const tilt = { ok: false, listening: false, steer: 0, pitch: 0, base: null };
+  // [steer, pitch] in degrees for how the screen is turned. Worked out from gravity, so the
+  // pitch doesn't jump when the device goes past upright (iPads held in landscape did).
+  // pitch: 0 = lying flat, 90 = standing upright facing you.
   function tiltAxes(e) {
-    const a = ((screen.orientation && screen.orientation.angle) ?? window.orientation ?? 0) % 360;
-    const b = e.beta || 0, g = e.gamma || 0;
-    if (a === 90) return [b, g];
-    if (a === 270 || a === -90) return [-b, -g];
-    if (a === 180 || a === -180) return [-g, -b];
-    return [g, b];
+    const a = ((((screen.orientation && screen.orientation.angle) ?? window.orientation ?? 0) % 360) + 360) % 360;
+    const b = (e.beta || 0) * D2R, g = (e.gamma || 0) * D2R;
+    const gx = Math.cos(b) * Math.sin(g), gy = -Math.sin(b), gz = Math.cos(b) * Math.cos(g);   // gravity in device axes (gz = -z)
+    const deg = (y, x) => Math.atan2(y, x) / D2R;
+    // up = gravity along the screen's up edge, side = along its right edge
+    const [side, up] = a === 90 ? [-gy, gx] : a === 270 ? [gy, -gx] : a === 180 ? [-gx, gy] : [gx, -gy];
+    return [deg(side, Math.max(Math.abs(gz), 0.6)), deg(up, gz)];      // steer: lean to the side (like before), pitch: 0 flat, 90 upright
   }
-  const onOrient = e => { if (e.beta == null) return; tilt.ok = true; [tilt.steer, tilt.pitch] = tiltAxes(e); if (tilt.base == null) { tilt.base = tilt.pitch; tilt.sbase = tilt.steer; } };
+  const D2R = Math.PI / 180;
+  // "level" = how you're holding it when the flight starts (if it was lying flat or upright, a comfy 40°)
+  const levelHere = () => { tilt.base = tilt.pitch > 12 && tilt.pitch < 80 ? tilt.pitch : 40; tilt.sbase = Math.abs(tilt.steer) < 25 ? tilt.steer : 0; };
+  const onOrient = e => { if (e.beta == null) return; tilt.ok = true; [tilt.steer, tilt.pitch] = tiltAxes(e); if (tilt.base == null) levelHere(); };
   function askTilt() {
     if (!TOUCH || tilt.listening || typeof DeviceOrientationEvent === 'undefined') return;
     const listen = () => { tilt.listening = true; addEventListener('deviceorientation', onOrient); };
@@ -568,7 +575,7 @@ export function mount(stage) {
       players.push(p);
     }
     S.phase = 'fly'; S.paused = false;
-    if (tilt.ok) { tilt.base = tilt.pitch; tilt.sbase = tilt.steer; }    // "level" = however you're holding it now
+    if (tilt.ok) levelHere();                                            // "level" = however you're holding it now
     buildHud();
     layout();
     for (const p of players) p.engine = makeEngine(p.type, players.length);
@@ -883,6 +890,7 @@ export function mount(stage) {
         placePlane(p.s, spot); p.s.crashed = 0; p.crashAt = 0; p.camInit = false; p.said = {};
       },
       flash: t => players[0] && flash(players[0], t),
+      levelTilt: () => { if (tilt.ok) levelHere(); },                // re-level as a mission starts (held still in the lobby / countdown)
       swapTo: type => { const p = players[0]; if (p && p.type !== type) swapPlane(p, type); },
       respawnMe: () => { const p = players[0]; if (p) { p.crashAt = 0; respawn(p); } },
       invite: async () => { const ok = await inviteToSky(); if (ok && players[0]) flash(players[0], '👫 Friends asked! When they\'re flying, tap 🎯'); },
@@ -1031,7 +1039,7 @@ export function mount(stage) {
         b.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); T.brake = true; b.classList.add('on'); });
         for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) b.addEventListener(ev, () => { T.brake = false; b.classList.remove('on'); });
       } else if (a === 'tilt') {
-        b.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); if (!tilt.listening) { askTilt(); prefs.tilt = true; } else prefs.tilt = !prefs.tilt; tilt.base = tilt.pitch; tilt.sbase = tilt.steer; savePrefs(); sound.pop(); });
+        b.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); if (!tilt.listening) { askTilt(); prefs.tilt = true; } else prefs.tilt = !prefs.tilt; if (tilt.ok) levelHere(); savePrefs(); sound.pop(); });
       } else b.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); T.actions.push(a); sound.tok(); });
     });
   }

@@ -979,7 +979,7 @@ export function createMissions(ctx) {
       if (sec !== run.lastSec) { run.lastSec = sec; if (sec <= 3) { setText(H.count, String(sec)); ctx.sound.tone(440, 0.15, 'square', 0.08, 440); } else setText(H.count, run.def.icon); }
       if (run.part && run.spot && sec > 0) { /* held still by frozen() */ }
     } else if (run.phase === 'count') {
-      run.phase = 'go'; setText(H.count, 'GO!'); ctx.sound.tone(880, 0.3, 'square', 0.1, 880);
+      run.phase = 'go'; setText(H.count, 'GO!'); if (ctx.levelTilt) ctx.levelTilt(); ctx.sound.tone(880, 0.3, 'square', 0.1, 880);
       setTimeout(() => { if (run && run.phase === 'go') setText(H.count, ''); }, 900);
     }
     if (run.phase === 'go' && (run.def.id === 'rings' || run.def.id === 'paper') && !run.dn) trackTeam();
