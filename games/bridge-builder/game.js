@@ -7,6 +7,7 @@ import { startLoop } from '../../js/engine/loop.js';
 import { sound } from '../../js/engine/sound.js';
 import { icon } from '../../js/engine/icons.js';
 import { LEVELS } from './levels.js';
+import { createScenery } from './art.js';
 import { createSim, STEP, MATERIALS, VEHICLES, beamLen, beamCost, keyOf } from './sim.js';
 
 const WORLD_W = 40, WORLD_H = 22;
@@ -59,7 +60,7 @@ export function mount(stage) {
     const xs = lv.anchors.map(a => a[0]);
     const ys = lv.anchors.map(a => a[1]);
     const x0 = Math.max(0, Math.min(...xs) - 4), x1 = Math.min(WORLD_W, Math.max(Math.max(...xs) + 4, lv.flag + 2));
-    const y0 = lv.water - 1.2, y1 = Math.min(WORLD_H, Math.max(...ys) + 5);
+    const y0 = lv.water - 1.8, y1 = Math.min(WORLD_H, Math.max(...ys) + 5);
     return { x0, x1, y0, y1 };
   }
   function layout() {
@@ -546,6 +547,7 @@ export function mount(stage) {
       if (ev.type === 'splash') {
         sound.splash();
         burst(ev.x, ev.y + 0.2, 30, ['#e1f5fe', '#81d4fa', '#fff'], 7);
+        scenery?.ripple(ev.x, true);
       }
       if (ev.type === 'arrive') sound.tone(880, 0.15, 'triangle', 0.18, 1320);
       if (ev.type === 'win') { sound.win(); sound.cheer(); burst(level.flag, level.right[1] + 3, 50, ['#ffeb3b', '#e53935', '#42a5f5', '#66bb6a', '#fff'], 8); }
@@ -564,142 +566,11 @@ export function mount(stage) {
   // ---------- draw ----------
   const rnd = n => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
 
-  function drawSky(L) {
-    const W = view.width, H = view.height;
-    const g = ctx.createLinearGradient(0, 0, 0, H);
-    g.addColorStop(0, '#5aa9e6');
-    g.addColorStop(0.55, '#a8d8f0');
-    g.addColorStop(1, '#ffe2b8');
-    ctx.fillStyle = g;
-    ctx.fillRect(-20, -20, W + 40, H + 40);
-    // sun
-    const sx = W * 0.82, sy = Math.max(L.s * 3, H * 0.2);
-    ctx.fillStyle = 'rgba(255,241,170,.35)';
-    const sr = Math.min(L.s, 26);
-    ctx.beginPath(); ctx.arc(sx, sy, sr * 2.4, 0, 7); ctx.fill();
-    ctx.fillStyle = '#fff3b0';
-    ctx.beginPath(); ctx.arc(sx, sy, sr * 1.5, 0, 7); ctx.fill();
-    // far mountains
-    const range = (base, amp, col, seed, step) => {
-      ctx.beginPath();
-      ctx.moveTo(-20, H + 20);
-      const xa = toWorld(L, 0, 0)[0] - step, xb = toWorld(L, W, 0)[0] + step;
-      for (let x = Math.floor(xa / step) * step; x <= xb; x += step) {
-        const y = base + amp * (rnd(Math.floor(x / step) + seed) * 0.7 + 0.3);
-        const [a, b] = toScreen(L, x, y);
-        ctx.lineTo(a, b);
-      }
-      ctx.lineTo(W + 20, H + 20);
-      ctx.fillStyle = col;
-      ctx.fill();
-    };
-    range(8, 7, 'rgba(120,144,180,.45)', 3, 3.5);
-    range(6, 5, 'rgba(110,130,150,.55)', 11, 2.5);
-    // clouds
-    [[5, 18.5, 1], [17, 19.5, 1.2], [27, 17.5, 0.8]].forEach(([cx, cy, k], i) => {
-      const rr = Math.min(L.s, 30) * k;
-      const px = ((cx / WORLD_W * W + time * 6 * (i + 1)) % (W + rr * 6)) - rr * 3;
-      const py = H * (0.24 + 0.06 * i);
-      ctx.fillStyle = 'rgba(255,255,255,.75)';
-      ctx.beginPath();
-      ctx.arc(px, py, rr, 0, 7); ctx.arc(px + rr, py - rr * 0.5, rr * 1.15, 0, 7); ctx.arc(px + rr * 2.1, py, rr * 0.9, 0, 7);
-      ctx.fill();
-    });
-  }
-
-  function drawWater(L, front) {
-    const W = view.width, H = view.height;
-    const [, wy] = toScreen(L, 0, level.water);
-    if (!front) {
-      const g = ctx.createLinearGradient(0, wy, 0, H);
-      g.addColorStop(0, '#29b6f6');
-      g.addColorStop(1, '#01579b');
-      ctx.fillStyle = g;
-      ctx.fillRect(-20, wy, W + 40, H - wy + 20);
-      return;
-    }
-    // see-through front wave so sinking things look underwater
-    ctx.fillStyle = 'rgba(3,105,170,.45)';
-    ctx.beginPath();
-    ctx.moveTo(-20, H + 20);
-    for (let px = -20; px <= W + 20; px += 12) {
-      ctx.lineTo(px, wy + Math.sin(px * 0.03 + time * 2) * L.s * 0.12);
-    }
-    ctx.lineTo(W + 20, H + 20);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(255,255,255,.55)';
-    ctx.lineWidth = Math.max(1.5, L.s * 0.08);
-    ctx.beginPath();
-    for (let px = -20; px <= W + 20; px += 12) {
-      const y = wy + Math.sin(px * 0.03 + time * 2) * L.s * 0.12;
-      px === -20 ? ctx.moveTo(px, y) : ctx.lineTo(px, y);
-    }
-    ctx.stroke();
-  }
-
-  function drawRocks(L) {
-    const W = view.width;
-    for (const [i, r] of level.rocks.entries()) {
-      const pillar = i >= 2;
-      let [x0, y0] = toScreen(L, r.x, r.y + r.h);
-      let [x1, y1] = toScreen(L, r.x + r.w, r.y);
-      x0 = Math.max(x0, -40); x1 = Math.min(x1, W + 40);
-      y1 = view.height + 40;
-      if (pillar) {
-        const g = ctx.createLinearGradient(x0, 0, x1, 0);
-        g.addColorStop(0, '#bdbdbd'); g.addColorStop(0.5, '#e0e0e0'); g.addColorStop(1, '#9e9e9e');
-        ctx.fillStyle = g;
-        ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
-        ctx.strokeStyle = 'rgba(0,0,0,.25)'; ctx.lineWidth = 2;
-        ctx.strokeRect(x0, y0, x1 - x0, y1 - y0);
-        continue;
-      }
-      ctx.fillStyle = '#a1887f';
-      ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
-      // stripes of rock
-      ctx.save();
-      ctx.beginPath(); ctx.rect(x0, y0, x1 - x0, y1 - y0); ctx.clip();
-      for (let k = 0; k < 9; k++) {
-        const yy = y0 + L.s * (0.9 + k * 1.3);
-        ctx.fillStyle = k % 2 ? 'rgba(93,64,55,.22)' : 'rgba(255,224,178,.16)';
-        ctx.fillRect(x0, yy, x1 - x0, L.s * 0.55);
-      }
-      ctx.restore();
-      // grass on top
-      ctx.fillStyle = '#7cb342';
-      ctx.fillRect(x0, y0 - L.s * 0.05, x1 - x0, L.s * 0.35);
-      ctx.fillStyle = '#558b2f';
-      ctx.fillRect(x0, y0 + L.s * 0.3, x1 - x0, L.s * 0.08);
-    }
-    // ledges
-    (level.ledges || []).forEach(([x, y]) => {
-      const left = x < WORLD_W / 2;
-      const [a, b] = toScreen(L, left ? x - 1.2 : x, y);
-      ctx.fillStyle = '#8d6e63';
-      ctx.fillRect(a, b, L.s * 1.2, L.s * 0.5);
-    });
-    // posts for cables
-    (level.posts || []).forEach(p => {
-      const base = level.rocks.find(r => p.x >= r.x && p.x <= r.x + r.w);
-      const [a, b] = toScreen(L, p.x, p.top);
-      const [, c] = toScreen(L, p.x, base ? base.y + base.h : 0);
-      const w = L.s * 0.5;
-      const g = ctx.createLinearGradient(a - w / 2, 0, a + w / 2, 0);
-      g.addColorStop(0, '#9e9e9e'); g.addColorStop(0.5, '#eeeeee'); g.addColorStop(1, '#8a8a8a');
-      ctx.fillStyle = g;
-      ctx.fillRect(a - w / 2, b, w, c - b);
-      ctx.fillRect(a - w * 0.9, b - L.s * 0.2, w * 1.8, L.s * 0.35);
-    });
-    // finish flag
-    const fx = Math.min(level.flag, WORLD_W - 1), fy = level.right[1];
-    const [fa, fb] = toScreen(L, fx, fy);
-    ctx.strokeStyle = '#5d4037'; ctx.lineWidth = Math.max(2, L.s * 0.1);
-    ctx.beginPath(); ctx.moveTo(fa, fb); ctx.lineTo(fa, fb - L.s * 3); ctx.stroke();
-    const wave = Math.sin(time * 4) * L.s * 0.15;
-    ctx.fillStyle = '#e53935';
-    ctx.beginPath();
-    ctx.moveTo(fa, fb - L.s * 3); ctx.lineTo(fa + L.s * 1.5, fb - L.s * 2.6 + wave); ctx.lineTo(fa, fb - L.s * 2.1);
-    ctx.fill();
+  let scenery = null, sceneryFor = null;
+  function art(L) {
+    const lv = level || LEVELS[0];
+    if (sceneryFor !== lv) { scenery = createScenery(lv); sceneryFor = lv; }
+    return { W: view.width, H: view.height, L, water: lv.water, S: (x, y) => toScreen(L, x, y), toWorld: (px, py) => toWorld(L, px, py) };
   }
 
   function drawGrid(L) {
@@ -933,20 +804,21 @@ export function mount(stage) {
     ctx.clearRect(0, 0, view.width, view.height);
     if (!level) { // menu backdrop
       level = LEVELS[0];
-      const L = layout();
-      drawSky(L); drawWater(L); drawRocks(L); drawWater(L, true);
+      const L = layout(), V = art(L);
+      scenery.sky(ctx, V, time); scenery.waterBack(ctx, V, time); scenery.land(ctx, V, time); scenery.waterFront(ctx, V, time);
       level = null;
       return;
     }
     const L = layout();
     ctx.save();
     if (shake > 0) ctx.translate((Math.random() - 0.5) * shake * 14, (Math.random() - 0.5) * shake * 14);
-    drawSky(L);
-    drawWater(L);
-    drawRocks(L);
+    const V = art(L);
+    scenery.sky(ctx, V, time);
+    scenery.waterBack(ctx, V, time);
+    scenery.land(ctx, V, time);
     if (mode === 'build') drawBuild(L);
     else if (sim) drawTest(L);
-    drawWater(L, true);
+    scenery.waterFront(ctx, V, time);
     drawParticles(L);
     ctx.restore();
   }
