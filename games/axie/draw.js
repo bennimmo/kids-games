@@ -18,6 +18,8 @@ function rng(seed) {
 
 const mix = (a, b, t) => {
   if (a[0] !== '#' || b[0] !== '#') return a;
+  const full = h => (h.length === 4 ? '#' + h[1] + h[1] + h[2] + h[2] + h[3] + h[3] : h);
+  a = full(a); b = full(b);
   const pa = parseInt(a.slice(1), 16), pb = parseInt(b.slice(1), 16);
   const r = Math.round(((pa >> 16) & 255) * (1 - t) + ((pb >> 16) & 255) * t);
   const g = Math.round(((pa >> 8) & 255) * (1 - t) + ((pb >> 8) & 255) * t);
@@ -931,4 +933,57 @@ export function drawCake(ctx, x, y, s, candles, t) {
     ctx.beginPath(); ctx.ellipse(cx, -76, 2, 3.5, 0, 0, TAU); ctx.fill();
   }
   ctx.restore();
+}
+
+// ---------- Shared bits for the other pets (pets.js) ----------
+export { rad2, rng, mix, eyeOpen, eyeClosed, heartPath, starPath, drawPattern, unflipEmoji };
+
+// Clothes placed by anchors in the pet's own coordinates (facing right):
+// an = { hat: [x, y, size], eyes: [[x, y, r], [x, y, r]], neck: [x, y, k], back: [x, y] }
+export function drawWearBack(ctx, a, an) {
+  const b = a.wear && a.wear.back && ITEMS[a.wear.back];
+  if (!b) return;
+  ctx.save();
+  ctx.translate(an.back[0] + 22, an.back[1] + 20);
+  if (b.drawn === 'balloon') drawBalloonBack(ctx, a.t);
+  else if (b.drawn === 'cape') drawCape(ctx, a.t, a.swim || 0);
+  else if (b.drawn === 'wings') drawWings(ctx, a.t, false);
+  ctx.restore();
+}
+export function drawWearFront(ctx, a, an) {
+  const W = a.wear || {}, dir = a.dir;
+  const b = W.back && ITEMS[W.back];
+  if (b) {
+    if (b.drawn === 'wings') { ctx.save(); ctx.translate(an.back[0] + 22, an.back[1] + 20); drawWings(ctx, a.t, true); ctx.restore(); }
+    else if (b.drawn === 'backpack' || !b.drawn) unflipEmoji(ctx, dir, b.icon, an.back[0] - 2, an.back[1] + 4, 36);
+  }
+  const neck = W.neck && ITEMS[W.neck];
+  if (neck) {
+    ctx.save();
+    ctx.translate(an.neck[0], an.neck[1]); ctx.scale(an.neck[2], an.neck[2]); ctx.translate(-28, -27);
+    if (neck.drawn === 'scarf') drawScarf(ctx);
+    else if (neck.drawn === 'bowtie') drawBowtie(ctx);
+    else if (neck.drawn === 'pearls') drawPearls(ctx);
+    else if (neck.drawn === 'medal') { drawRibbon(ctx); unflipEmoji(ctx, dir, '🏅', 30, 38, 26); }
+    else unflipEmoji(ctx, dir, neck.icon, 30, 30, 28);
+    ctx.restore();
+  }
+  const face = W.face && ITEMS[W.face];
+  if (face) {
+    const [e1, e2] = an.eyes;
+    if (face.drawn === 'hearts' || face.drawn === 'stars') {
+      ctx.save();
+      const heart = face.drawn === 'hearts';
+      ctx.fillStyle = heart ? 'rgba(255,128,171,.55)' : 'rgba(255,224,130,.55)';
+      ctx.strokeStyle = heart ? '#ff4081' : '#ffc107'; ctx.lineWidth = 3; ctx.lineJoin = 'round';
+      for (const e of [e2, e1]) { ctx.beginPath(); heart ? heartPath(ctx, e[0], e[1], e[2] * 1.5) : starPath(ctx, e[0], e[1], e[2] * 1.8); ctx.fill(); ctx.stroke(); }
+      ctx.beginPath(); ctx.moveTo(e1[0] + e1[2], e1[1]); ctx.lineTo(e2[0] - e2[2], e2[1]); ctx.stroke();
+      ctx.restore();
+    } else unflipEmoji(ctx, dir, face.icon, (e1[0] + e2[0]) / 2, (e1[1] + e2[1]) / 2, Math.abs(e2[0] - e1[0]) * 2.2 + 12);
+  }
+  const hat = W.hat && ITEMS[W.hat];
+  if (hat) {
+    if (hat.drawn === 'party') drawPartyHat(ctx, an.hat[0], an.hat[1] + 10);
+    else unflipEmoji(ctx, dir, hat.icon, an.hat[0], an.hat[1], an.hat[2]);
+  }
 }

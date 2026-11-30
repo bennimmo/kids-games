@@ -5,17 +5,19 @@
 import { createCanvas } from '../../js/engine/canvas.js';
 import { startLoop } from '../../js/engine/loop.js';
 import { sound } from '../../js/engine/sound.js';
-import { LEVELS, COLOURS, NAMES, FOODS, ITEMS, SHOP, SLOTS, WARDROBE, PATTERNS, COLOUR_PRICE, COLOUR_AGE, OUTFIT_SLOTS, COINS, newAt, stageOf } from './items.js';
+import { LEVELS, COLOURS, NAMES, NAMES_BY, FOODS, ITEMS, SHOP, SPECIES, speciesOf, coloursFor, foodsFor, itemFits, MAX_PETS, SLOTS, WARDROBE, PATTERNS, COLOUR_PRICE, COLOUR_AGE, OUTFIT_SLOTS, COINS, newAt, stageOf } from './items.js';
 import {
-  newPet, loadPet, savePet, forgetPet, catchUp, update as tickPet, addPoo, clamp,
+  newPet, listPets, lastPetId, setLastPet, savePet, forgetPet, catchUp, update as tickPet, addPoo, clamp,
   mood, sulky, nightNow, today, nextBirthday, birthdayProgress, isGrowing, giftFor,
 } from './pet.js';
 import { drawThing, hasArt } from './art.js';
 import { ic, ICON_CSS } from './icons.js';
-import { MINI, MINI_CSS, play as playMini, tttFriend } from './minigames.js';
+import { MINI, MINI_CSS, play as playMini, tttFriend, backdrop } from './minigames.js';
 import { hostPlaydate, joinPlaydate, connect as connectPlaydate } from './playdate.js';
 import { takeJoinCode } from '../../js/engine/together.js';
 import { createRoom } from '../../js/engine/net.js';
+import { drawPet, hitBox } from './pets.js';
+import { drawHabitat, drawDirt, drawBigEgg, drawPetBox } from './habitats.js';
 import { drawTank, drawGlass, drawShadow, drawAlgae, drawNight, drawEmoji, drawPoo, drawBubble, drawEgg, drawAxolotl, drawSay, drawCake } from './draw.js';
 
 const rand = (a, b) => a + Math.random() * (b - a);
@@ -124,7 +126,8 @@ export function mount(stage, info) {
   const ui = document.createElement('div');
   root.appendChild(ui);
 
-  let pet = loadPet();
+  let pet = null;
+  let bgHome = 'tank';       // background behind the setup / picker
   let screen = 'setup';      // setup | egg | tank
   let t = 0;
   let W = 0, H = 0, TOP = 60, FLOOR = 0, S = 1;
@@ -146,7 +149,11 @@ export function mount(stage, info) {
   let pd = null, pdStarting = false, foodN = 0, tankT = 0, lastTank = '';
   const mates = new Map();   // pid -> { x, y, dir, face, pet, who, face, seen, photo }
 
-  const colOf = () => COLOURS.find(c => c.id === pet?.colour) || COLOURS[0];
+  const colOf = () => { const list = coloursFor(pet?.species); return list.find(c => c.id === pet?.colour) || list[0]; };
+  const SP = () => speciesOf(pet);
+  const home = () => (pet ? SP().home : bgHome);
+  const walker = () => !!pet && SP().move === 'walk';
+  const groundY = () => FLOOR + 10 - 50 * S;          // walking pets stand here (feet at y = 50)
   const save = () => { if (pet && screen === 'tank') savePet(pet); };
   const setFace = (id, secs) => { ax.faceId = id; ax.faceUntil = t + secs; };
   const sayIt = (icon, secs = 2.2) => { say = { icon, until: t + secs, born: t }; };
@@ -173,7 +180,7 @@ export function mount(stage, info) {
   // A little picture of a tank thing for the shop (the same drawing as in the tank).
   const thumbs = {};
   function thumb(id) {
-    if (!hasArt(id)) return ITEMS[id].icon;
+    if (!hasArt(id)) return `<span style="font-size:40px;line-height:1">${ITEMS[id]?.icon || FOODS.find(f => 'food-' + f.id === id)?.icon || '❓'}</span>`;
     if (!thumbs[id]) {
       const c = document.createElement('canvas');
       c.width = c.height = 112;
@@ -213,7 +220,7 @@ export function mount(stage, info) {
     TOP = W <= 640 ? 116 : 76;
     FLOOR = H - BAR_H - 34;
     const base = clamp(Math.min(W, H) / 680, 0.55, 1.25);
-    S = base * (pet ? stageOf(pet.age).scale : 0.7);
+    S = base * (pet ? stageOf(pet.age, pet.species).scale * SP().size : 0.7);
   }
   const swimBox = () => ({ x0: 150 * S, x1: W - 110 * S, y0: TOP + 130, y1: FLOOR - 34 * S });
 
@@ -264,8 +271,9 @@ export function mount(stage, info) {
       i.style.background = v < 30 ? '#ef4444' : v < 55 ? '#fbbf24' : '#4ade80';
       el.classList.toggle('low', v < 25);
     }
-    const st = stageOf(pet.age);
-    nameChip.innerHTML = `${esc(pet.name)} <span title="${st.name}">${st.icon}</span> 🎂${pet.age}`;
+    const st = stageOf(pet.age, pet.species);
+    nameChip.innerHTML = `<button data-act="pets" aria-label="Pets" style="all:unset;cursor:pointer;display:flex;align-items:center;gap:6px">${SP().icon} ${esc(pet.name)} <span title="${st.name}">${st.icon}</span> 🎂${pet.age} <span style="opacity:.6;font-size:14px">⇄</span></button>`;
+    nameChip.querySelector('button').onclick = e => { e.stopPropagation(); if (!party && !game && !(race && race.phase !== 'done')) { sfx.click(); openPicker(); } };
     coinChip.innerHTML = `${ic('coin')} ${pet.coins}`;
     const med = bar.querySelector('[data-act=medicine]');
     med.hidden = !pet.sick;
@@ -312,12 +320,13 @@ export function mount(stage, info) {
       if (trayEl) { closeTray(); return; }
       trayEl = document.createElement('div');
       trayEl.className = 'axie-tray';
-      trayEl.innerHTML = FOODS.map(f => `<button data-f="${f.id}">${thumb('food-' + f.id)}</button>`).join('');
-      trayEl.querySelectorAll('button').forEach(b => b.addEventListener('click', e => { e.stopPropagation(); dropFood(FOODS.find(f => f.id === b.dataset.f)); }));
+      const menu = foodsFor(pet.species);
+      trayEl.innerHTML = menu.map(f => `<button data-f="${f.id}">${thumb('food-' + f.id)}</button>`).join('');
+      trayEl.querySelectorAll('button').forEach(b => b.addEventListener('click', e => { e.stopPropagation(); dropFood(menu.find(f => f.id === b.dataset.f)); }));
       ui.appendChild(trayEl);
     } else if (a === 'clean') {
       mode = mode === 'clean' ? null : 'clean';
-      if (mode) hint('🧽 Rub the glass! Tap the 💩', 3);
+      if (mode) hint(home() === 'tank' ? '🧽 Rub the glass! Tap the 💩' : '🧽 Scrub the mud! Tap the 💩', 3);
       else hint('');
     } else if (a === 'lights') {
       pet.lights = !pet.lights;
@@ -345,7 +354,8 @@ export function mount(stage, info) {
     if (pet.asleep) { sayIt('😴'); hint('Shh! Sleeping 💤'); return; }
     if (pet.food >= 95) { setFace('sad', 1); ax.shake = 0.8; sayIt('🙅'); sfx.no(); return; }
     const box = swimBox();
-    const x = clamp(ax.x + ax.dir * rand(60, 160) * S, box.x0, box.x1);
+    const edge = walker() ? SP().mouth[0] * S + 20 : 0;
+    const x = clamp(ax.x + ax.dir * rand(60, 160) * S, box.x0 + edge, box.x1 - edge);
     const id = (pd ? pd.uid.slice(0, 6) : 'me') + '-' + (++foodN);
     foods.push({ f, x, y: TOP - 10, vy: 30, age: 0, id });
     pd?.send({ k: 'food', f: f.id, id, fx: x / W });
@@ -421,7 +431,7 @@ export function mount(stage, info) {
     ov.className = 'ui-overlay';
     ov.innerHTML = `<div class="ui-panel ${wide ? 'wide' : ''}">${html}</div>`;
     ui.appendChild(ov);
-    ov.addEventListener('pointerdown', e => { if (e.target === ov) close(); });
+    ov.addEventListener('pointerdown', e => { if (e.target === ov && screen !== 'setup' && screen !== 'pick') close(); });
     function close() { ov.remove(); panelOpen = false; refreshHud(); }
     ov.close = close;
     ov.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', () => { sfx.click(); close(); }));
@@ -429,7 +439,7 @@ export function mount(stage, info) {
   }
 
   function openThings(tab) {
-    const mine = pet.owned.filter(id => ITEMS[id] && ITEMS[id].kind !== 'wear');
+    const mine = pet.owned.filter(id => ITEMS[id] && ITEMS[id].kind !== 'wear' && itemFits(id, home()));
     const tabs = `<div class="ui-seg"><button data-tab="mine" class="${tab === 'mine' ? 'on' : ''}">${ic('things')} Mine</button><button data-tab="shop" class="${tab === 'shop' ? 'on' : ''}">${ic('coin')} Shop</button></div>`;
     let body;
     if (tab === 'mine') {
@@ -438,7 +448,7 @@ export function mount(stage, info) {
            <div class="ui-sub">Tap to put in or take out. Clothes are in the 👗 wardrobe.</div>`
         : `<div class="ui-sub">Nothing yet. Presents come on birthdays 🎂 or buy things in the 🛒 Shop.</div>`;
     } else {
-      const list = SHOP.filter(s => !pet.owned.includes(s.id));
+      const list = SHOP.filter(s => !pet.owned.includes(s.id) && itemFits(s.id, home()));
       body = `<div class="axie-grid">${list.map(s => {
         const locked = s.age > pet.age;
         return `<button class="axie-item ${locked || pet.coins < s.price ? 'poor' : ''}" data-buy="${s.id}">${locked ? `<span style="filter:grayscale(1) brightness(.6)">${thumb(s.id)}</span><small>🔒 🎂${s.age}</small>` : `${thumb(s.id)}<small>${s.age === pet.age ? '✨ ' : ''}${ic('coin')} ${s.price}</small>`}</button>`;
@@ -522,7 +532,7 @@ export function mount(stage, info) {
           return tile(locked ? `<span style="filter:grayscale(1) brightness(.6)">${pt.icon}</span>` : pt.icon, { on: pet.pattern === id, poor: !have && (locked || pet.coins < pt.price), data: `data-p="${id}"`, tag: have ? '' : locked ? `🔒 🎂${pt.age}` : `${ic('coin')}${pt.price}` });
         }).join('')}</div>`;
       } else if (cur === 'colour') {
-        body.innerHTML = `<div class="axie-grid">${COLOURS.map(c => {
+        body.innerHTML = `<div class="axie-grid">${coloursFor(pet.species).map(c => {
           const have = pet.colours.includes(c.id);
           return tile(`<div class="axie-swatch" style="width:40px;height:40px;margin:0 0 14px;background:radial-gradient(circle at 35% 30%, #fff, ${c.body} 45%, ${c.gill})"></div>`,
             { on: pet.colour === c.id, poor: !have && (pet.age < COLOUR_AGE || pet.coins < COLOUR_PRICE), data: `data-c="${c.id}"`, tag: have ? c.name : pet.age < COLOUR_AGE ? `🔒 🎂${COLOUR_AGE}` : `${ic('coin')}${COLOUR_PRICE}` });
@@ -530,7 +540,7 @@ export function mount(stage, info) {
       } else {
         const desc = o => {
           if (!o) return '<span class="ui-sub">Empty</span>';
-          const col = COLOURS.find(c => c.id === o.colour);
+          const col = coloursFor(pet.species).find(c => c.id === o.colour);
           const icons = Object.values(o.wear || {}).filter(id => ITEMS[id]).map(id => ITEMS[id].icon);
           if (o.pattern && PATTERNS[o.pattern]) icons.push(PATTERNS[o.pattern].icon);
           return `${col ? `<span class="axie-swatch" style="display:inline-block;width:22px;height:22px;border-width:2px;vertical-align:middle;background:${col.body}"></span> ` : ''}${icons.join(' ')}`;
@@ -607,14 +617,10 @@ export function mount(stage, info) {
       if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
       const c = cv.getContext('2d');
       c.setTransform(dpr, 0, 0, dpr, 0, 0);
-      const g = c.createLinearGradient(0, 0, 0, h);
-      g.addColorStop(0, '#9be8ef'); g.addColorStop(1, '#2a8fb8');
-      c.fillStyle = g; c.fillRect(0, 0, w, h);
-      c.fillStyle = '#e8c58f'; c.fillRect(0, h - 20, w, 20);
-      for (let i = 0; i < 6; i++) drawBubble(c, (i * 73 + pt * 10) % w, h - ((pt * 30 + i * 40) % h), 3 + (i % 3) * 2, 0.6);
+      backdrop(c, w, h, home(), pt);
       const s = Math.min(h / 200, w / 330);
-      drawAxolotl(c, w * 0.58, h * 0.6 + Math.sin(pt * 1.6) * 4, s, {
-        col: colOf(), dir: 1, t: pt, swim: 0.2, face: giggle > 0 ? 'giggle' : 'joy', blink: (pt % 4) < 0.15,
+      drawPet(c, w * 0.56, (walker() ? h - 22 - 50 * s * 0.9 : h * 0.6) + Math.sin(pt * 1.6) * 4, walker() ? s * 0.9 : s, {
+        species: pet.species, age: pet.age, col: colOf(), dir: 1, t: pt, swim: walker() ? 0 : 0.2, face: giggle > 0 ? 'giggle' : 'joy', blink: (pt % 4) < 0.15,
         wear: pet.wear, pattern: pet.pattern, sick: false,
       });
       requestAnimationFrame(loop);
@@ -673,10 +679,10 @@ export function mount(stage, info) {
     const when = hrs <= 1 ? 'less than 1 hour' : hrs < 48 ? `${hrs} hours` : `${Math.round(hrs / 24)} days`;
     const growingNow = isGrowing(pet);
     const ov = overlay(`
-      <div class="ui-kicker">Axie Pals</div>
+      <div class="ui-kicker">Pet Pals</div>
       <div class="ui-title">${esc(pet.name)}</div>
       <div class="ui-row">
-        <span class="ui-chip">${stageOf(pet.age).icon} ${stageOf(pet.age).name}</span>
+        <span class="ui-chip">${stageOf(pet.age, pet.species).icon} ${stageOf(pet.age, pet.species).name}</span>
         <span class="ui-chip">🎂 ${pet.age}</span>
         <span class="ui-chip">${L.icon} ${L.name}</span>
       </div>
@@ -684,7 +690,7 @@ export function mount(stage, info) {
       <div style="width:100%;height:14px;border-radius:7px;background:rgba(255,255,255,.12);overflow:hidden"><div style="height:100%;width:${Math.round(birthdayProgress(pet) * 100)}%;background:var(--accent)"></div></div>
       <div class="ui-row">
         <button class="ui-btn small" data-music>${musicOn ? '🔊 Music on' : '🔇 Music off'}</button>
-        <button class="ui-btn danger small" data-new>🥚 New pet</button>
+        <button class="ui-btn danger small" data-new>👋 Say bye</button>
         <button class="ui-btn primary" data-close>Done</button>
       </div>`, false);
     const mb = ov.querySelector('[data-music]');
@@ -699,16 +705,16 @@ export function mount(stage, info) {
     nb.addEventListener('click', () => {
       if (!sure) { sure = true; nb.textContent = `Say bye to ${pet.name}? Tap again`; sfx.no(); return; }
       ov.close();
-      forgetPet();
+      forgetPet(pet);
       pet = null;
-      startSetup();
+      if (listPets().length) openPicker(); else startSetup();
     });
   }
 
   // ---------- Birthday party ----------
   function startParty() {
     const age = pet.gifts[0];
-    party = { age, stage: 'cake', t: 0, gift: giftFor(age), lit: true };
+    party = { age, stage: 'cake', t: 0, gift: giftFor(age, home()), lit: true };
     closeTray();
     mode = null;
     pet.asleep = false; pet.lights = true;
@@ -754,8 +760,8 @@ export function mount(stage, info) {
     partyEl?.remove(); partyEl = null;
     if (bar) bar.style.visibility = '';
     layout();
-    const st = stageOf(pet.age), prev = stageOf(pet.age - 1);
-    const fresh = newAt(age);
+    const st = stageOf(pet.age, pet.species), prev = stageOf(pet.age - 1, pet.species);
+    const fresh = newAt(age, home());
     const shopMsg = fresh.length ? `<br><small style="font-size:18px">🛒 New in the shop:<br>${fresh.join(' ')}</small>` : '';
     if (st.name !== prev.name) toast(`${st.icon}<br>${esc(pet.name)} is a ${st.name} now!${shopMsg}`, 4);
     else if (shopMsg) toast(`🎂 +${COINS.birthday} 🪙${shopMsg}`, 4);
@@ -823,36 +829,64 @@ export function mount(stage, info) {
 
   // ---------- Setup (new pet) ----------
   function startSetup() {
+    if (pet) save();
+    pet = null;
     screen = 'setup';
-    let pick = { colour: 'pink', name: NAMES[Math.floor(Math.random() * NAMES.length)], level: 'easy' };
-    const step1 = () => {
+    endTogether?.();
+    let pick = { species: 'axolotl', colour: 'pink', name: '', level: 'easy' };
+    const names = () => NAMES_BY[pick.species] || NAMES;
+    const step0 = () => {
       ui.innerHTML = '';
+      const have = listPets().filter(p => p.hatched);
       const ov = overlay(`
-        <div class="ui-kicker">Axie Pals</div>
-        <div class="ui-title">Pick your egg 🥚</div>
-        <div class="ui-choices tight">${COLOURS.map(c => `<button class="ui-choice ${c.id === pick.colour ? 'on' : ''}" data-c="${c.id}"><div class="axie-swatch" style="background:radial-gradient(circle at 35% 30%, #fff, ${c.body} 45%, ${c.gill})"></div>${c.name}</button>`).join('')}</div>
-        <div class="ui-row"><button class="ui-btn primary big" data-next>Next ➜</button></div>`);
+        <div class="ui-kicker">Pet Pals</div>
+        <div class="ui-title">Choose a pet</div>
+        <div class="ui-choices">${Object.values(SPECIES).map(sp => `<button class="ui-choice ${sp.id === pick.species ? 'on' : ''}" data-s="${sp.id}"><img src="${speciesThumb(sp.id)}" alt="" style="width:120px;height:80px"><b>${sp.name}</b><small class="ui-sub">${sp.id === 'axolotl' ? 'Lives in a tank' : sp.home === 'room' ? 'Lives inside' : 'Lives in the garden'}</small></button>`).join('')}</div>
+        <div class="ui-row">${have.length ? '<button class="ui-btn ghost" data-back>Back</button>' : ''}<button class="ui-btn primary big" data-next>Next ➜</button></div>`);
+      ov.querySelectorAll('[data-s]').forEach(b => b.addEventListener('click', () => {
+        sfx.click(); pick.species = b.dataset.s; bgHome = SPECIES[pick.species].home;
+        ov.querySelectorAll('[data-s]').forEach(x => x.classList.toggle('on', x === b));
+      }));
+      ov.querySelector('[data-back]')?.addEventListener('click', () => { ov.remove(); panelOpen = false; openPicker(); });
+      ov.querySelector('[data-next]').addEventListener('click', () => {
+        sfx.click(); ov.remove();
+        const cl = coloursFor(pick.species);
+        if (!cl.some(c => c.id === pick.colour)) pick.colour = cl[0].id;
+        if (!names().includes(pick.name)) pick.name = names()[Math.floor(Math.random() * names().length)];
+        step1();
+      });
+    };
+    const step1 = () => {
+      const sp = SPECIES[pick.species];
+      const ov = overlay(`
+        <div class="ui-kicker">Pet Pals</div>
+        <div class="ui-title">${sp.id === 'axolotl' ? 'Pick your egg 🥚' : sp.id === 'tortoise' ? 'Pick a shell' : 'Pick a coat'}</div>
+        <div class="ui-choices tight">${coloursFor(pick.species).map(c => `<button class="ui-choice ${c.id === pick.colour ? 'on' : ''}" data-c="${c.id}"><div class="axie-swatch" style="background:radial-gradient(circle at 35% 30%, #fff, ${c.body} 45%, ${c.gill})"></div>${c.name}</button>`).join('')}</div>
+        <div class="ui-row"><button class="ui-btn ghost" data-back>Back</button><button class="ui-btn primary big" data-next>Next ➜</button></div>`);
       ov.querySelectorAll('[data-c]').forEach(b => b.addEventListener('click', () => {
         sfx.click(); pick.colour = b.dataset.c;
         ov.querySelectorAll('[data-c]').forEach(x => x.classList.toggle('on', x === b));
       }));
+      ov.querySelector('[data-back]').addEventListener('click', () => { ov.remove(); step0(); });
       ov.querySelector('[data-next]').addEventListener('click', () => { sfx.click(); ov.remove(); step2(); });
     };
     const step2 = () => {
+      const sp = SPECIES[pick.species];
       const ov = overlay(`
-        <div class="ui-title">Name your axolotl</div>
+        <div class="ui-title">Name your ${sp.baby.toLowerCase()}</div>
         <input class="axie-name" maxlength="12" value="${esc(pick.name)}" aria-label="Name">
-        <div class="ui-row">${NAMES.slice().sort(() => Math.random() - 0.5).slice(0, 5).map(n => `<button class="ui-btn small" data-n="${n}">${n}</button>`).join('')}</div>
+        <div class="ui-row">${names().slice().sort(() => Math.random() - 0.5).slice(0, 5).map(n => `<button class="ui-btn small" data-n="${n}">${n}</button>`).join('')}</div>
         <div class="ui-row"><button class="ui-btn ghost" data-back>Back</button><button class="ui-btn primary big" data-next>Next ➜</button></div>`);
       const inp = ov.querySelector('input');
       ov.querySelectorAll('[data-n]').forEach(b => b.addEventListener('click', () => { sfx.click(); inp.value = b.dataset.n; }));
       ov.querySelector('[data-back]').addEventListener('click', () => { ov.remove(); step1(); });
       ov.querySelector('[data-next]').addEventListener('click', () => {
-        pick.name = cleanName(inp.value) || 'Noodle';
+        pick.name = cleanName(inp.value) || names()[0];
         sfx.click(); ov.remove(); step3();
       });
     };
     const step3 = () => {
+      const box = SPECIES[pick.species].arrive === 'box';
       const ov = overlay(`
         <div class="ui-title">How hard?</div>
         <div class="ui-choices">
@@ -860,7 +894,7 @@ export function mount(stage, info) {
           <button class="ui-choice ${pick.level === 'medium' ? 'on' : ''}" data-l="medium"><span style="font-size:40px">🐥</span>Medium<small class="ui-sub">Every 2 days. Grows when looked after</small></button>
           <button class="ui-choice ${pick.level === 'hard' ? 'on' : ''}" data-l="hard"><span style="font-size:40px">🦅</span>Hard<small class="ui-sub">Every 3 days. Keep every need up!</small></button>
         </div>
-        <div class="ui-row"><button class="ui-btn ghost" data-back>Back</button><button class="ui-btn go big" data-next>🥚 Hatch!</button></div>`);
+        <div class="ui-row"><button class="ui-btn ghost" data-back>Back</button><button class="ui-btn go big" data-next>${box ? '📦 Open!' : '🥚 Hatch!'}</button></div>`);
       ov.querySelectorAll('[data-l]').forEach(b => b.addEventListener('click', () => {
         sfx.click(); pick.level = b.dataset.l;
         ov.querySelectorAll('[data-l]').forEach(x => x.classList.toggle('on', x === b));
@@ -869,12 +903,14 @@ export function mount(stage, info) {
       ov.querySelector('[data-next]').addEventListener('click', () => {
         sfx.click(); ov.remove(); panelOpen = false;
         pet = newPet(pick);
-        pet.owned = ['plant'];
-        pet.placed = { plant: { fx: 0.82, fy: 0.5 } };
+        const start = SPECIES[pick.species].home === 'tank' ? 'plant' : 'pot';
+        pet.owned = [start];
+        pet.placed = { [start]: { fx: 0.82, fy: 0.5 } };
+        resetScene();
         startEgg();
       });
     };
-    step1();
+    step0();
   }
 
   function startEgg() {
@@ -882,13 +918,14 @@ export function mount(stage, info) {
     egg = { taps: 0, wob: 0, done: 0 };
     ui.innerHTML = '';
     layout();
-    hint('👆 Tap the egg!', 0);
+    hint(SP().arrive === 'box' ? '👆 Tap the box!' : '👆 Tap the egg!', 0);
   }
 
   function hatch() {
     pet.hatched = true;
     pet.born = Date.now(); pet.last = Date.now();
     savePet(pet);
+    setLastPet(pet.id);
     hint('');
     startTank(true);
     for (let i = 0; i < 30; i++) parts.push({ icon: ['✨', '🎉', '💖'][i % 3], x: W / 2 + rand(-60, 60), y: H / 2 + rand(-40, 40), vx: rand(-200, 200), vy: rand(-260, -60), life: 1.8, size: 30, grav: true });
@@ -902,7 +939,8 @@ export function mount(stage, info) {
     layout();
     const box = swimBox();
     ax.x = fresh ? W / 2 : rand(box.x0, box.x1);
-    ax.y = fresh ? H / 2 : rand(box.y0, box.y1);
+    ax.y = walker() ? groundY() : fresh ? H / 2 : rand(box.y0, box.y1);
+    ax.jy = 0; ax.jv = 0; ax.tx = null;
     buildTankUI();
     if (!fresh) {
       const hours = catchUp(pet);
@@ -922,12 +960,92 @@ export function mount(stage, info) {
     }
   }
 
+  // ---------- More than one pet: picker and switching ----------
+  // A little picture of a pet (for the picker / choosing a new pet).
+  function petPic(p, w = 150, h = 104) {
+    const c = document.createElement('canvas');
+    c.width = w * 2; c.height = h * 2;
+    const g = c.getContext('2d');
+    g.scale(2, 2);
+    const sp = speciesOf(p), cl = coloursFor(p.species), col = cl.find(x => x.id === p.colour) || cl[0];
+    const walk = sp.move === 'walk';
+    const s = (walk ? 0.5 : 0.55) * (w / 150) * stageOf(p.age || 0, p.species).scale * sp.size;
+    drawPet(g, w * (walk ? 0.45 : 0.56), walk ? h - 8 - 50 * s : h * 0.55, s, {
+      species: p.species, age: p.age || 0, col, dir: 1, t: 1, swim: 0, face: p.asleep ? 'sleep' : 'joy', blink: false,
+      wear: p.wear || {}, pattern: p.pattern || null, sick: !!p.sick,
+    });
+    return c.toDataURL();
+  }
+  const speciesPics = {};
+  const speciesThumb = id => speciesPics[id] || (speciesPics[id] = petPic({ species: id, colour: coloursFor(id)[0].id, age: 1 }, 120, 80));
+
+  function resetScene() {
+    foods = []; bubbles = []; parts = []; scoops = [];
+    ball = null; friends = {}; flt = {}; say = null; mode = null; game = null; party = null;
+    pooTimer = 0; drag = null;
+    ax.tx = null; ax.jy = 0; ax.jv = 0; ax.vx = 0; ax.vy = 0;
+    partyEl?.remove(); partyEl = null;
+    closeTray();
+  }
+  function choosePet(p) {
+    if (pet && pet !== p) save();
+    resetScene();
+    pet = p;
+    setLastPet(p.id);
+    if (!p.hatched) { startEgg(); return; }
+    startTank(false);
+    pd?.updateInfo();
+  }
+
+  function openPicker() {
+    if (pet) save();
+    const list = listPets().filter(p => p.hatched);
+    for (const p of list) if (!pet || p.id !== pet.id) { catchUp(p); savePet(p); }
+    bgHome = pet ? SP().home : bgHome;
+    const card = p => {
+      const live = pet && p.id === pet.id ? pet : p;
+      const needs = [['food', 'feed'], ['clean', 'clean'], ['fun', 'ball'], ['energy', 'sleep']].filter(([k]) => live[k] < 30).map(([, n]) => ic(n)).join('');
+      const alert = live.sick ? ic('medicine') : '';
+      return `<button class="axie-pick" data-id="${p.id}">
+        <img src="${petPic(live)}" alt="">
+        <b>${speciesOf(live).icon} ${esc(live.name)}</b>
+        <small>🎂 ${live.age} · ${stageOf(live.age, live.species).name}</small>
+        <span class="needs">${alert}${needs || (live.gifts.length ? '🎁' : '💖')}</span>
+      </button>`;
+    };
+    const ov = overlay(`<style>
+        .axie-pick{all:unset;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:4px;padding:12px 8px;border-radius:20px;background:var(--ui-card);border:2px solid transparent}
+        .axie-pick:hover{background:var(--ui-card-hover)} .axie-pick.cur{border-color:var(--accent)}
+        .axie-pick img{width:150px;height:104px} .axie-pick b{font-size:19px} .axie-pick small{color:var(--ui-dim);font-weight:700}
+        .axie-pick .needs{display:flex;gap:2px;min-height:28px;font-size:22px} .axie-pick .needs .axi{width:26px;height:26px}
+        .axie-pick.add{justify-content:center;font-size:54px;min-height:190px;color:var(--ui-dim)} .axie-pick.add small{font-size:18px}
+        .axie-picks{width:100%;display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:12px}
+      </style>
+      <div class="ui-kicker">Pet Pals</div>
+      <div class="ui-title">Who shall we look after?</div>
+      <div class="axie-picks">${list.map(card).join('')}${list.length < MAX_PETS ? '<button class="axie-pick add" data-add>＋<small>New pet</small></button>' : ''}</div>
+      <div class="ui-sub">Pets that need you show what they want. Up to ${MAX_PETS} pets.</div>
+      ${pet ? '<div class="ui-row"><button class="ui-btn primary" data-close>Back</button></div>' : ''}`);
+    ov.querySelectorAll('[data-id]').forEach(b => {
+      if (pet && b.dataset.id === pet.id) b.classList.add('cur');
+      b.addEventListener('click', () => {
+        sfx.click(); ov.close();
+        if (pet && b.dataset.id === pet.id) return;
+        choosePet(list.find(p => p.id === b.dataset.id));
+      });
+    });
+    ov.querySelector('[data-add]')?.addEventListener('click', () => { sfx.click(); ov.close(); startSetup(); });
+    if (!pet) screen = 'pick';
+  }
+
+
   // ---------- Input ----------
   const pt = e => { const r = view.canvas.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
-  const petHit = (x, y) => {
-    const dx = (x - ax.x) * ax.dir / S, dy = (y - ax.y) / S;
-    return ((dx + 25) ** 2) / (110 ** 2) + (dy ** 2) / (55 ** 2) < 1;
+  const hitAt = (x, y, px, py, dir, sc, species) => {
+    const hb = hitBox(species), dx = (x - px) * dir / sc, dy = (y - py) / sc;
+    return ((dx - hb.cx) ** 2) / (hb.rx ** 2) + ((dy - hb.cy) ** 2) / (hb.ry ** 2) < 1;
   };
+  const petHit = (x, y) => hitAt(x, y, ax.x, ax.y, ax.dir, S, pet.species);
   // What's in the tank: mine, or the host's when I'm visiting a friend.
   const shown = () => (pd && !pd.isHost ? pd.tank() : pet.placed);
   function itemPos(id) {
@@ -980,8 +1098,7 @@ export function mount(stage, info) {
     }
     if (mode === 'clean') { drag = { kind: 'clean', x: p.x, y: p.y, got: 0 }; return; }
     for (const [mid, m] of mates) {
-      const dx = (p.x - m.x) * m.dir / m.s, dy = (p.y - m.y) / m.s;
-      if (((dx + 25) ** 2) / (110 ** 2) + (dy ** 2) / (55 ** 2) < 1) {
+      if (hitAt(p.x, p.y, m.x, m.y, m.dir, m.s, m.pet.species)) {
         pd?.send({ k: 'tickle', to: mid });
         sfx.giggle();
         pop('💖', p.x, p.y, 2);
@@ -1011,7 +1128,7 @@ export function mount(stage, info) {
     }
     // Empty water: blow a bubble for the axolotl to chase
     if (p.y > TOP && p.y < FLOOR) {
-      bubbles.push({ x: p.x, y: p.y, r: rand(14, 22), vy: -rand(18, 30), chase: !pet.asleep });
+      bubbles.push(walker() ? { x: p.x, y: p.y, r: rand(14, 22), vy: 22, hover: FLOOR - 130 * S, chase: !pet.asleep } : { x: p.x, y: p.y, r: rand(14, 22), vy: -rand(18, 30), chase: !pet.asleep });
       pd?.send({ k: 'bub', fx: p.x / W, fy: (p.y - TOP) / (FLOOR - TOP) });
       sfx.bubble();
     }
@@ -1116,7 +1233,7 @@ export function mount(stage, info) {
     }
 
     // ---- Where does the axolotl want to go?
-    let speed = 110 * (pet.energy < 25 ? 0.55 : 1) * (pet.sick ? 0.6 : 1) * Math.max(0.8, S);
+    let speed = 110 * SP().speed * (pet.energy < 25 ? 0.55 : 1) * (pet.sick ? 0.6 : 1) * Math.max(0.8, S);
     const food = foods.filter(f => !f.gone).sort((a, b) => Math.abs(a.x - ax.x) - Math.abs(b.x - ax.x))[0];
     const chase = bubbles.find(b => b.chase);
     if (race && race.phase !== 'done') {
@@ -1127,6 +1244,7 @@ export function mount(stage, info) {
       const ph = pd ? (pd.pid.charCodeAt(0) % 7) : 0;
       ax.tx = W / 2 + Math.cos(t * 1.6 + ph) * Math.min(220, W * 0.25); ax.ty = (TOP + FLOOR) / 2 + Math.sin(t * 3.2 + ph) * 60;
       speed *= 1.6;
+      if (walker() && !ax.jy && Math.random() < dt * 1.2) ax.jv = -420;
     } else if (hug) {
       const left = !pd || [pd.pid, ...mates.keys()].sort()[0] === pd.pid;
       ax.tx = W / 2 + (left ? -80 : 80) * S; ax.ty = (TOP + FLOOR) / 2 + 40;
@@ -1138,15 +1256,26 @@ export function mount(stage, info) {
       speed *= 0.9;
     } else if (game) {
       const b = game.list.find(q => !q.dead);
-      if (b) { ax.tx = b.x - 30 * S * ax.dir; ax.ty = b.y; }
+      if (b) {
+        ax.tx = b.x - SP().mouth[0] * S * ax.dir; ax.ty = b.y;
+        if (walker() && !ax.jy && Math.abs(ax.x + SP().mouth[0] * S * ax.dir - b.x) < 50 * S && b.y < ax.y && b.y > ax.y - 260 * S) ax.jv = -600;
+      }
     } else if (food && pet.food < 98) {
-      ax.tx = food.x - 34 * S * ax.dir; ax.ty = food.y - 4 * S;
+      const [mx, my] = SP().mouth;
+      const side = walker() ? (Math.abs(food.x - ax.x) < mx * S * 0.5 ? ax.dir : Math.sign(food.x - ax.x) || 1) : ax.dir;
+      ax.tx = food.x - mx * S * side; ax.ty = food.y - my * S;
       speed *= 1.4;
-      if (Math.hypot(ax.x + 34 * S * ax.dir - food.x, ax.y - food.y) < 34 * S) { food.gone = true; eat(food); }
+      const near = walker()
+        ? food.y >= FLOOR && Math.abs(ax.x + mx * S * ax.dir - food.x) < 30 * S
+        : Math.hypot(ax.x + mx * S * ax.dir - food.x, ax.y + my * S - food.y) < 34 * S;
+      if (walker() && Math.abs(ax.tx - ax.x) < 12 && Math.sign(food.x - ax.x) !== ax.dir) ax.dir = Math.sign(food.x - ax.x) || ax.dir;
+      if (near) { food.gone = true; eat(food); }
     } else if (chase) {
-      ax.tx = chase.x - 34 * S * ax.dir; ax.ty = chase.y;
+      const [mx, my] = SP().mouth;
+      ax.tx = chase.x - mx * S * ax.dir; ax.ty = chase.y;
       speed *= 1.3;
-      if (Math.hypot(ax.x + 34 * S * ax.dir - chase.x, ax.y - chase.y) < 30 * S) {
+      if (walker() && !ax.jy && Math.abs(ax.x + mx * S * ax.dir - chase.x) < 45 * S) ax.jv = -560;   // jump for it!
+      if (Math.hypot(ax.x + mx * S * ax.dir - chase.x, ax.y + my * S - chase.y) < (walker() ? 45 : 30) * S) {
         chase.popped = true; sfx.bubble(); pet.fun = clamp(pet.fun + 3); setFace('giggle', 0.6); refreshHud();
       }
     } else if (ball && !ball.held && pet.fun < 92 && !sulky(pet) && Math.random() < dt * 0.3) {
@@ -1173,6 +1302,11 @@ export function mount(stage, info) {
     ax.vy += Math.sin(t * 1.3) * 3 * dt;
     if (ax.shake > 0) { ax.shake -= dt; ax.x += Math.sin(t * 40) * 1.5; }
     ax.x += ax.vx * dt; ax.y += ax.vy * dt;
+    if (walker()) { // walking pets stay on the floor and can jump
+      ax.vy = 0;
+      if (ax.jy < 0 || ax.jv < 0) { ax.jv += 1300 * dt; ax.jy += ax.jv * dt; if (ax.jy >= 0) { ax.jy = 0; ax.jv = 0; } }
+      ax.y = groundY() + (ax.jy || 0);
+    }
     if (ax.vx > 18) ax.dir = 1; else if (ax.vx < -18) ax.dir = -1;
     ax.blink -= dt;
     if (ax.blink < -3.5) ax.blink = 0.15;
@@ -1189,15 +1323,15 @@ export function mount(stage, info) {
     for (const f of foods) {
       f.age += dt;
       f.y = Math.min(f.y + f.vy * dt, FLOOR + 4);
-      f.vy = Math.min(f.vy + 40 * dt, 70);
+      f.vy = home() === 'tank' ? Math.min(f.vy + 40 * dt, 70) : Math.min(f.vy + 700 * dt, 600);   // sinks in water, drops on land
       if (f.age > 25) f.gone = true;
     }
     foods = foods.filter(f => !f.gone);
 
     // ---- Bubbles
-    for (const b of bubbles) { b.y += b.vy * dt; b.x += Math.sin(t * 3 + b.r) * 10 * dt; }
+    for (const b of bubbles) { b.y += b.vy * dt; if (b.hover && b.y > b.hover) b.y = b.hover; b.x += Math.sin(t * 3 + b.r) * 10 * dt; }
     bubbles = bubbles.filter(b => !b.popped && b.y > TOP);
-    if (Math.random() < dt * 1.2) bubbles.push({ x: rand(20, W - 20), y: FLOOR, r: rand(3, 7), vy: -rand(30, 60), chase: false });
+    if (home() === 'tank' && Math.random() < dt * 1.2) bubbles.push({ x: rand(20, W - 20), y: FLOOR, r: rand(3, 7), vy: -rand(30, 60), chase: false });
     if (pet.placed.bubbler && Math.random() < dt * 6) {
       bubbles.push({ x: pet.placed.bubbler.fx * W + rand(-5, 5), y: FLOOR - 20, r: rand(4, 9), vy: -rand(60, 100), chase: false });
     }
@@ -1344,11 +1478,14 @@ export function mount(stage, info) {
   function draw() {
     layout();
     ctx.clearRect(0, 0, W, H);
-    drawTank(ctx, { W, H, top: TOP, floorY: FLOOR, t });
-    if (screen === 'setup') return;
+    drawHabitat(ctx, home(), { W, H, top: TOP, floorY: FLOOR, t });
+    if (screen === 'setup' || screen === 'pick') return;
     if (screen === 'egg') {
       drawShadow(ctx, W / 2, FLOOR, 70, FLOOR - H / 2);
-      drawEgg(ctx, W / 2, H / 2, clamp(Math.min(W, H) / 600, 0.7, 1.4), colOf(), Math.floor(egg.taps * 0.7), egg.wob, t);
+      const es = clamp(Math.min(W, H) / 600, 0.7, 1.4);
+      if (SP().arrive === 'box') drawPetBox(ctx, W / 2, H / 2, es, egg.wob, t, Math.floor(egg.taps * 0.7));
+      else if (pet.species === 'tortoise') drawBigEgg(ctx, W / 2, H / 2, es, Math.floor(egg.taps * 0.7), egg.wob, t);
+      else drawEgg(ctx, W / 2, H / 2, es, colOf(), Math.floor(egg.taps * 0.7), egg.wob, t);
       return;
     }
 
@@ -1386,11 +1523,11 @@ export function mount(stage, info) {
 
     // Friends' axolotls (with a name tag)
     for (const m of mates.values()) {
-      const col = COLOURS.find(c => c.id === m.pet.colour) || COLOURS[0];
+      const cl = coloursFor(m.pet.species), col = cl.find(c => c.id === m.pet.colour) || cl[0];
       drawShadow(ctx, m.x - 20 * m.s * m.dir, FLOOR, 70 * m.s, FLOOR - m.y);
       const w = m.pet.wear;
-      drawAxolotl(ctx, m.x, m.y, m.s, {
-        col, dir: m.dir, t: t + m.ph, swim: m.swim, face: m.face, blink: false, sick: m.face === 'sick',
+      drawPet(ctx, m.x, m.y, m.s, {
+        species: m.pet.species, age: m.pet.age, col, dir: m.dir, t: t + m.ph, swim: m.swim, face: m.face, blink: false, sick: m.face === 'sick',
         wear: w, pattern: m.pet.pattern,
       });
       const label = `${m.who === m.pet.name ? '' : m.who + "'s "}${m.pet.name}`;
@@ -1405,16 +1542,17 @@ export function mount(stage, info) {
       ctx.restore();
     }
 
-    drawShadow(ctx, ax.x - 20 * S * ax.dir, FLOOR, 70 * S, FLOOR - ax.y);
-    // The axolotl
+    if (walker()) drawShadow(ctx, ax.x + 10 * S * ax.dir, FLOOR + 4, 75 * S, -(ax.jy || 0));
+    else drawShadow(ctx, ax.x - 20 * S * ax.dir, FLOOR, 70 * S, FLOOR - ax.y);
+    // The pet
     const dir = ax.dir;
     const swim = clamp(Math.hypot(ax.vx, ax.vy) / 120, 0, 1);
-    const tilt = clamp(ax.vy / 300, -0.35, 0.35) * dir;
+    const tilt = walker() ? 0 : clamp(ax.vy / 300, -0.35, 0.35) * dir;
     ctx.save();
     ctx.translate(ax.x, ax.y);
     ctx.rotate(pet.asleep ? 0 : tilt);
-    drawAxolotl(ctx, 0, 0, S, {
-      col: colOf(), dir, t, swim, face: faceNow(), blink: ax.blink > 0,
+    drawPet(ctx, 0, 0, S, {
+      species: pet.species, age: pet.age, col: colOf(), dir, t, swim, face: faceNow(), blink: ax.blink > 0,
       wear: pet.wear, pattern: pet.pattern, sick: pet.sick,
     });
     ctx.restore();
@@ -1459,7 +1597,8 @@ export function mount(stage, info) {
     }
 
     // Glass dirt, lights off, clean mode sponge
-    drawAlgae(ctx, W, H, 1 - pet.clean / 100);
+    if (home() === 'tank') drawAlgae(ctx, W, H, 1 - pet.clean / 100);
+    else drawDirt(ctx, W, H, FLOOR, 1 - pet.clean / 100);
     if (dance) {
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
@@ -1496,7 +1635,7 @@ export function mount(stage, info) {
   }
 
   // ---------- Playdate ----------
-  const petInfo = () => ({ name: pet.name, colour: pet.colour, age: pet.age, wear: { ...pet.wear }, pattern: pet.pattern || null });
+  const petInfo = () => ({ species: pet.species, name: pet.name, colour: pet.colour, age: pet.age, wear: { ...pet.wear }, pattern: pet.pattern || null });
   function syncMates() {
     if (!pd) return;
     const list = pd.mates();
@@ -1514,7 +1653,7 @@ export function mount(stage, info) {
         toast(`${f.face} ${esc(f.pet.name)} came to play! 💖`, 2.6);
         if (pet.asleep) { pet.asleep = false; pet.lights = true; }
       }
-      Object.assign(m, { tx, ty, dir: f.pos.dir, face: f.pos.face, pet: f.pet, who: f.who, s: base * stageOf(f.pet.age).scale });
+      Object.assign(m, { tx, ty, dir: f.pos.dir, face: f.pos.face, pet: f.pet, who: f.who, s: base * stageOf(f.pet.age, f.pet.species).scale * speciesOf(f.pet).size });
     }
     for (const [id, m] of mates) if (!ids.has(id)) {
       mates.delete(id);
@@ -1582,7 +1721,7 @@ export function mount(stage, info) {
     const ov = overlay(`
       <div class="ui-title">🎁 Send a treat</div>
       ${list.length > 1 ? `<div class="ui-row">${list.map((m, i) => `<button class="ui-btn small ${i ? '' : 'primary'}" data-to="${m.pid}">${m.face} ${esc(m.pet.name)}</button>`).join('')}</div>` : `<div class="ui-sub">For ${esc(list[0].pet.name)} 💝</div>`}
-      <div class="axie-grid">${FOODS.map(f => `<button class="axie-item" data-f="${f.id}">${thumb('food-' + f.id)}</button>`).join('')}</div>
+      <div class="axie-grid">${foodsFor(mates.get(to)?.pet.species || pet.species).map(f => `<button class="axie-item" data-f="${f.id}">${thumb('food-' + f.id)}</button>`).join('')}</div>
       <div class="ui-row"><button class="ui-btn ghost" data-close>Back</button></div>`, false);
     ov.querySelectorAll('[data-to]').forEach(b => b.addEventListener('click', () => {
       to = b.dataset.to; ov.querySelectorAll('[data-to]').forEach(x => x.classList.toggle('primary', x === b)); sfx.click();
@@ -1642,7 +1781,8 @@ export function mount(stage, info) {
       const f = foods.find(x => x.id === e.id);
       if (f) f.gone = true;
     } else if (e.k === 'bub') {
-      bubbles.push({ x: e.fx * W, y: TOP + e.fy * (FLOOR - TOP), r: rand(14, 22), vy: -rand(18, 30), chase: !pet.asleep });
+      const by = TOP + e.fy * (FLOOR - TOP);
+      bubbles.push(walker() ? { x: e.fx * W, y: by, r: rand(14, 22), vy: 22, hover: FLOOR - 130 * S, chase: !pet.asleep } : { x: e.fx * W, y: by, r: rand(14, 22), vy: -rand(18, 30), chase: !pet.asleep });
       sfx.bubble();
     } else if (e.k === 'tickle' && pd && e.to === pd.pid) {
       if (pet.asleep) return;
@@ -1746,6 +1886,7 @@ export function mount(stage, info) {
   if (/axdebug/.test(location.search)) {
     window.__axie = {
       host: async () => { const r = await createRoom('axie', { v: 1, tank: {} }); await r.setMeta({ hostUid: r.uid }); usePlaydate(r); return r.code; },
+      look: () => ({ ax: { x: Math.round(ax.x), y: Math.round(ax.y), dir: ax.dir, tx: Math.round(ax.tx), vx: Math.round(ax.vx) }, foods: foods.map(f => ({ x: Math.round(f.x), y: Math.round(f.y) })), FLOOR, S, W, mouth: SP().mouth, food: pet.food, asleep: pet.asleep, face: faceNow() }),
       state: () => ({ pd: !!pd, mates: mates.size, foods: foods.length, game: !!game, fun: pet && pet.fun, hug: !!hug, dance: !!dance, race: race && race.phase, raceP: race && race.p, ttt: !!(ttt && ttt.game) }),
     };
   }
@@ -1753,17 +1894,19 @@ export function mount(stage, info) {
   // ---------- Start ----------
   const stopLoop = startLoop(update, draw);
   const inviteCode = takeJoinCode('axie');
-  if (pet && pet.hatched) {
-    startTank(false);
+  const all = listPets().filter(p => p.hatched);
+  if (!all.length) {
+    startSetup();
+    if (inviteCode) setTimeout(() => hint('Get your own pet first, then join! 🥚', 4), 500);
+  } else if (all.length === 1 || inviteCode) {
+    choosePet(all.find(p => p.id === lastPetId()) || all[0]);
     if (inviteCode) joinFrom(inviteCode);
-  } else if (pet) startEgg();
-  else startSetup();
-  if (inviteCode && !(pet && pet.hatched)) setTimeout(() => hint('Hatch your own axolotl first, then join! 🥚', 4), 500);
+  } else openPicker();
 
   const onVis = () => {
     if (document.hidden) music.el?.pause();   // the loop stops when hidden, so pause straight away
     if (!pet || screen !== 'tank') return;
-    if (document.hidden) savePet(pet);
+    if (document.hidden) save();
     else { catchUp(pet); refreshHud(); }
   };
   document.addEventListener('visibilitychange', onVis);

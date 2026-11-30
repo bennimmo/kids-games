@@ -26,7 +26,7 @@ export const GAMES = [
   {
     id: 'axie',
     age: 'big',
-    name: 'Axie Pals',
+    name: 'Pet Pals',
     icon: '🦎',
     color: '#ff9ec0',
     load: () => import('../games/axie/game.js'),
