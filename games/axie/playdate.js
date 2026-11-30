@@ -8,7 +8,7 @@
 import { createRoom, joinRoom } from '../../js/engine/net.js';
 import { playerInfo, playTogether, joined, leftRoom } from '../../js/engine/together.js';
 import { cleanName, cleanFace } from '../../js/engine/profile.js';
-import { COLOURS, FOODS, ITEMS, PATTERNS } from './items.js';
+import { FOODS, ITEMS, PATTERNS, SPECIES, coloursFor } from './items.js';
 
 export const GAME_ID = 'axie';
 const SEND_EVERY = 140; // ms
@@ -29,7 +29,8 @@ function cleanPet(raw) {
   }
   return {
     name: petName(p.name),
-    colour: COLOURS.some(c => c.id === p.colour) ? p.colour : 'pink',
+    species: SPECIES[p.species] ? p.species : 'axolotl',
+    colour: coloursFor(SPECIES[p.species] ? p.species : 'axolotl').some(c => c.id === p.colour) ? p.colour : coloursFor(SPECIES[p.species] ? p.species : 'axolotl')[0].id,
     age: Math.round(num(p.age, 0, 99, 0)),
     wear,
     pattern: typeof p.pattern === 'string' && PATTERNS[p.pattern] ? p.pattern : null,

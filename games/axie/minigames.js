@@ -6,7 +6,9 @@
 // Each game runs in a panel (DOM), with the axolotl drawn live at the top.
 // play(id, env) – env: { ui, pet, col(), overlay(html), sfx, sound, done(result) }
 // result: 'win' | 'draw' | 'lose'  (the caller gives coins / fun)
-import { drawAxolotl, drawSay, drawBubble } from './draw.js';
+import { drawSay, drawBubble } from './draw.js';
+import { drawPet } from './pets.js';
+import { SPECIES } from './items.js';
 
 const rand = (a, b) => a + Math.random() * (b - a);
 const pick = a => a[Math.floor(Math.random() * a.length)];
@@ -56,6 +58,18 @@ export const MINI_CSS = `
 .mg-msg { font-weight:900; font-size:22px; min-height:30px; text-align:center; }
 `;
 
+// A little window's background, matching where the pet lives.
+export function backdrop(c, w, h, home, t) {
+  const [top, bot, floor] = home === 'room' ? ['#fbeedd', '#f1d9bb', '#c9915c'] : home === 'garden' ? ['#8fd3ff', '#e2f6ff', '#6fc24f'] : ['#9be8ef', '#2a8fb8', '#e8c58f'];
+  const g = c.createLinearGradient(0, 0, 0, h);
+  g.addColorStop(0, top); g.addColorStop(1, bot);
+  c.fillStyle = g; c.fillRect(0, 0, w, h);
+  c.fillStyle = floor; c.fillRect(0, h - (home === 'tank' ? 16 : 24), w, 24);
+  if (home === 'tank') for (let i = 0; i < 5; i++) drawBubble(c, (i * 83 + t * 8) % w, h - ((t * 26 + i * 37) % h), 3 + (i % 3) * 2, 0.6);
+  else if (home === 'room') { c.fillStyle = '#fff'; c.fillRect(0, h - 30, w, 6); }
+  else { c.fillStyle = '#fff'; for (let i = 0; i < 3; i++) { const x = ((i * 0.37 + t * 0.01) % 1.2) * w - 30, y = 20 + i * 18; c.beginPath(); c.arc(x, y, 12, 0, 6.3); c.arc(x + 14, y - 5, 14, 0, 6.3); c.arc(x + 28, y, 11, 0, 6.3); c.fill(); } }
+}
+
 // The axolotl drawn live in a little window, with faces and speech bubbles.
 function petView(cv, env) {
   let face = 'joy', faceUntil = 0, say = null, t = 0, last = performance.now(), hop = 0;
@@ -68,15 +82,12 @@ function petView(cv, env) {
     if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
     const c = cv.getContext('2d');
     c.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const g = c.createLinearGradient(0, 0, 0, h);
-    g.addColorStop(0, '#9be8ef'); g.addColorStop(1, '#2a8fb8');
-    c.fillStyle = g; c.fillRect(0, 0, w, h);
-    c.fillStyle = '#e8c58f'; c.fillRect(0, h - 16, w, 16);
-    for (let i = 0; i < 5; i++) drawBubble(c, (i * 83 + t * 8) % w, h - ((t * 26 + i * 37) % h), 3 + (i % 3) * 2, 0.6);
-    const s = Math.min(h / 175, w / 330);
+    backdrop(c, w, h, SPECIES[env.pet.species]?.home || 'tank', t);
     const p = env.pet;
-    drawAxolotl(c, w * 0.5, h * 0.6 + Math.sin(t * 1.6) * 4 - Math.sin(hop * Math.PI) * 18, s, {
-      col: env.col(), dir: 1, t, swim: 0.2 + hop, face: faceUntil > t ? face : 'joy', blink: (t % 4) < 0.15,
+    const walk = SPECIES[p.species]?.move === 'walk';
+    const s = Math.min(h / 175, w / 330) * (walk ? 0.85 : 1);
+    drawPet(c, w * 0.5, (walk ? h - 18 - 50 * s : h * 0.6) + Math.sin(t * 1.6) * (walk ? 1 : 4) - Math.sin(hop * Math.PI) * 18, s, {
+      species: p.species, age: p.age, col: env.col(), dir: 1, t, swim: walk ? 0 : 0.2 + hop, face: faceUntil > t ? face : 'joy', blink: (t % 4) < 0.15,
       wear: p.wear, pattern: p.pattern, sick: false,
     });
     if (say && say.until > t) drawSay(c, w * 0.5 + 110 * s, h * 0.28, say.icon, Math.min(1, (say.until - t) * 4));
@@ -94,7 +105,8 @@ function petView(cv, env) {
 function petPicture(env) {
   const c = document.createElement('canvas');
   c.width = 300; c.height = 170;
-  drawAxolotl(c.getContext('2d'), 168, 98, 0.95, { col: env.col(), dir: 1, t: 1, swim: 0, face: 'giggle', wear: env.pet.wear, pattern: env.pet.pattern });
+  const walk = SPECIES[env.pet.species]?.move === 'walk';
+  drawPet(c.getContext('2d'), walk ? 140 : 168, walk ? 165 - 50 * 0.85 : 98, walk ? 0.85 : 0.95, { species: env.pet.species, age: env.pet.age, col: env.col(), dir: 1, t: 1, swim: 0, face: 'giggle', wear: env.pet.wear, pattern: env.pet.pattern });
   return c.toDataURL();
 }
 

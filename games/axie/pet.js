@@ -1,8 +1,10 @@
-// Axie Pals – the pet's state and how it changes over time (no drawing here).
+// Pet Pals – a pet's state and how it changes over time (no drawing here).
 // Real time, gentle: needs go down while the game is closed, but never below the level's floor.
-import { LEVELS, GIFTS } from './items.js';
+import { LEVELS, GIFTS, GIFTS_LAND, SPECIES } from './items.js';
 
-const KEY = 'kg-axie';
+const OLD_KEY = 'kg-axie';          // before there could be more than one pet
+const INDEX = 'kg-pets';            // { ids: [...], last }
+const KEY = id => 'kg-pet-' + id;
 const VERSION = 1;
 const HOUR = 3600e3;
 const STEP = 10 * 60e3;          // away time is worked out in 10 minute steps
@@ -13,10 +15,12 @@ const DECAY = { food: 9, fun: 8, clean: 3.5, energy: 7 };
 
 export const clamp = (v, a = 0, b = 100) => Math.max(a, Math.min(b, v));
 
-export function newPet({ name, colour, level }) {
+export function newPet({ name, colour, level, species }) {
   const now = Date.now();
   return {
-    v: VERSION, name, colour, level,
+    v: VERSION, id: 'p' + now.toString(36) + Math.floor(Math.random() * 1e4).toString(36),
+    species: SPECIES[species] ? species : 'axolotl',
+    name, colour, level,
     born: now, last: now,
     food: 70, fun: 80, clean: 100, energy: 90,
     poos: [],             // [{ x: 0..1 }]
@@ -30,18 +34,49 @@ export function newPet({ name, colour, level }) {
   };
 }
 
-export function loadPet() {
-  try {
-    const p = JSON.parse(localStorage.getItem(KEY) || 'null');
-    if (!p || p.v !== VERSION || !LEVELS[p.level]) return null;
-    // added later: fill in for older saves
-    p.wear = p.wear || {};
-    p.colours = Array.isArray(p.colours) ? p.colours : [p.colour];
-    p.outfits = Array.isArray(p.outfits) ? p.outfits : [];
-    if (p.pattern === undefined) p.pattern = null;
-    return p;
-  } catch (e) { return null; }
+function fix(p) {
+  if (!p || p.v !== VERSION || !LEVELS[p.level]) return null;
+  // added later: fill in for older saves
+  p.species = SPECIES[p.species] ? p.species : 'axolotl';
+  p.wear = p.wear || {};
+  p.colours = Array.isArray(p.colours) ? p.colours : [p.colour];
+  p.outfits = Array.isArray(p.outfits) ? p.outfits : [];
+  if (p.pattern === undefined) p.pattern = null;
+  return p;
 }
+const readIndex = () => {
+  try { const x = JSON.parse(localStorage.getItem(INDEX) || 'null'); return x && Array.isArray(x.ids) ? x : { ids: [], last: null }; } catch (e) { return { ids: [], last: null }; }
+};
+const writeIndex = x => { try { localStorage.setItem(INDEX, JSON.stringify(x)); } catch (e) { /* full */ } };
+
+// The one-pet save from before: move it into the list once.
+function migrate() {
+  try {
+    const old = localStorage.getItem(OLD_KEY);
+    if (!old) return;
+    const p = fix(JSON.parse(old));
+    if (p) {
+      p.id = p.id || 'p' + Date.now().toString(36);
+      localStorage.setItem(KEY(p.id), JSON.stringify(p));
+      const x = readIndex();
+      if (!x.ids.includes(p.id)) x.ids.push(p.id);
+      x.last = x.last || p.id;
+      writeIndex(x);
+    }
+    localStorage.removeItem(OLD_KEY);
+  } catch (e) { /* storage blocked */ }
+}
+
+export function loadPet(id) {
+  try { return fix(JSON.parse(localStorage.getItem(KEY(id)) || 'null')); } catch (e) { return null; }
+}
+// All pets, in the order they arrived.
+export function listPets() {
+  migrate();
+  return readIndex().ids.map(loadPet).filter(Boolean);
+}
+export const lastPetId = () => readIndex().last;
+export function setLastPet(id) { const x = readIndex(); x.last = id; writeIndex(x); }
 
 // Today's coin counters (reset each day).
 export function today(p) {
@@ -50,15 +85,25 @@ export function today(p) {
   return p.daily;
 }
 export function savePet(p) {
-  if (!p) return;
-  try { localStorage.setItem(KEY, JSON.stringify(p)); } catch (e) {
+  if (!p || !p.id) return;
+  try {
+    localStorage.setItem(KEY(p.id), JSON.stringify(p));
+    const x = readIndex();
+    if (!x.ids.includes(p.id)) { x.ids.push(p.id); writeIndex(x); }
+  } catch (e) {
     // Full? Drop the oldest photos and try again.
     if (p.photos.length > 4) { p.photos.splice(0, 2); savePet(p); }
   }
 }
 
-export function forgetPet() {
-  try { localStorage.removeItem(KEY); } catch (e) { /* blocked */ }
+export function forgetPet(p) {
+  try {
+    localStorage.removeItem(KEY(p.id));
+    const x = readIndex();
+    x.ids = x.ids.filter(i => i !== p.id);
+    if (x.last === p.id) x.last = x.ids[0] || null;
+    writeIndex(x);
+  } catch (e) { /* blocked */ }
 }
 
 const isNight = t => { const h = new Date(t).getHours(); return h >= 20 || h < 7; };
@@ -150,13 +195,13 @@ export function birthdayProgress(p) {
 }
 export const isGrowing = growing;
 
-export const giftFor = age => GIFTS[age - 1] || null;
+export const giftFor = (age, home) => (home === 'tank' ? GIFTS : GIFTS_LAND)[age - 1] || null;
 
 // What the pet feels most right now (one word + emoji for the speech bubble).
 export function mood(p) {
   if (p.sick) return { id: 'sick', say: '🤢' };
   if (p.asleep) return { id: 'sleep', say: '💤' };
-  if (p.food < 30) return { id: 'hungry', say: '🍤' };
+  if (p.food < 30) return { id: 'hungry', say: (SPECIES[p.species] || SPECIES.axolotl).hungry };
   if (p.energy < 22) return { id: 'sleepy', say: '🥱' };
   if (p.clean < 30 || p.poos.length >= 3) return { id: 'yucky', say: '💩' };
   if (p.fun < 30) return { id: 'bored', say: '⚽' };

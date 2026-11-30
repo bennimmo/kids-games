@@ -262,8 +262,12 @@ For age 2+. Tap balloons to pop them. No losing, no timer.
 - Sandwiches save on this device (IndexedDB, `app/local-store.js`), not on his server. `app/meine.html` = Meine Stullen.
 - `app/_astro/share.*.js` is ours: keep/upload/share go to the device instead of `/api/photos`.
 
-### 🦎 Axie Pals (`games/axie/`)
-Look after your own axolotl (like a Tamagotchi). Saved on this device (`kg-axie`).
+### 🦎 Pet Pals (`games/axie/`, was Axie Pals)
+Look after your own pets (like a Tamagotchi). Up to 4 pets, each saved on this device (`kg-pet-<id>`, list in `kg-pets`; the old one-pet save `kg-axie` is moved over once).
+- Pets (`SPECIES` in `items.js`): 🦎 axolotl (tank, swims), 🐶 puppy → dog and 🐱 kitten → cat (cosy room, walk), 🐢 baby tortoise → tortoise (garden, slow). Each has its own coats/shells (`COLOURS_BY`), foods (`FOODS_BY`), names, presents (`GIFTS` / `GIFTS_LAND`) and shop things (`itemFits`: water things only in the tank, `home:'land'` things only on land). Puppies and kittens arrive in a box, the others hatch from an egg.
+- Coming in: pick who to look after (cards show what each pet needs; ＋ New pet). Tap the name chip (⇄) to switch. All pets keep living in real time; the picker catches them up.
+- Drawing: `pets.js` (dog, cat, tortoise: shaded, glossy eyes, grow from baby to grown-up, walk cycle, clothes via anchors `drawWearBack/Front`), `habitats.js` (room, garden, mud instead of algae, the tortoise egg and puppy box). Walkers stand on the floor (feet at y = 50), jump for bubbles, food drops (not sinks).
+- Playdates: friends' pets come as whatever they are (a dog can visit a tank).
 - New pet: pick egg colour (6), name, level. Tap the egg 6 times to hatch.
 - Needs: 🍤 food, 🧽 clean, ⚽ fun, 💤 sleep. Real time, gentle: they go down while the game is closed (asleep 8pm–7am), but never below the level's floor. Never dies; just sulks.
 - Levels: 🐣 Easy = birthday every day, always grows. 🐥 Medium = every 2 days, grows only when needs are OK on average. 🦅 Hard = every 3 days, every need must be OK, needs drop 2× faster.
