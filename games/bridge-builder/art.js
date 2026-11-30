@@ -328,14 +328,34 @@ export function createScenery(level) {
         ctx.fillStyle = '#9ccc65';
         ctx.fillRect(x0, y0 - s * 0.06, x1 - x0, s * 0.07);
       });
-      // ledges
+      // ledges: metal plates bolted to the rock
       (level.ledges || []).forEach(([x, y]) => {
-        const left = x < 20;
-        const [a, b] = V.S(left ? x - 1.3 : x, y);
-        ctx.fillStyle = '#7f5d4b';
-        ctx.beginPath(); ctx.roundRect ? ctx.roundRect(a, b, s * 1.3, s * 0.5, s * 0.15) : ctx.rect(a, b, s * 1.3, s * 0.5); ctx.fill();
-        ctx.fillStyle = '#9ccc65';
-        ctx.fillRect(a, b - s * 0.04, s * 1.3, s * 0.1);
+        const [a, b] = V.S(x, y);
+        ctx.fillStyle = '#78909c';
+        ctx.beginPath(); ctx.roundRect ? ctx.roundRect(a - s * 0.4, b - s * 0.4, s * 0.8, s * 0.8, s * 0.12) : ctx.rect(a - s * 0.4, b - s * 0.4, s * 0.8, s * 0.8); ctx.fill();
+        ctx.fillStyle = '#cfd8dc';
+        [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(([i, j]) => { ctx.beginPath(); ctx.arc(a + i * s * 0.25, b + j * s * 0.25, Math.max(1, s * 0.06), 0, TAU); ctx.fill(); });
+      });
+      // steel towers standing in the river (behind the bridge)
+      (level.towers || []).forEach(t => {
+        const base = level.rocks.slice(2).find(r => t.x >= r.x && t.x <= r.x + r.w);
+        const y0 = base ? base.y + base.h : water - 4;
+        const hw = 0.45;
+        ctx.strokeStyle = '#607d8b'; ctx.lineCap = 'round';
+        ctx.lineWidth = Math.max(2, s * 0.14);
+        for (const dx of [-hw, hw]) { const [a, b] = V.S(t.x + dx, y0), [c, d] = V.S(t.x + dx * 0.55, t.top); ctx.beginPath(); ctx.moveTo(a, b); ctx.lineTo(c, d); ctx.stroke(); }
+        ctx.lineWidth = Math.max(1, s * 0.06);
+        for (let y = y0, k = 0; y < t.top - 0.5; y += 1.5, k++) {
+          const w0 = hw * (1 - 0.45 * (y - y0) / (t.top - y0)), w1 = hw * (1 - 0.45 * (Math.min(t.top, y + 1.5) - y0) / (t.top - y0));
+          const [a, b] = V.S(t.x - w0, y), [c, d] = V.S(t.x + w1, Math.min(t.top, y + 1.5));
+          const [e, f] = V.S(t.x + w0, y), [g, h] = V.S(t.x - w1, Math.min(t.top, y + 1.5));
+          ctx.beginPath(); ctx.moveTo(a, b); ctx.lineTo(c, d); ctx.moveTo(e, f); ctx.lineTo(g, h); ctx.moveTo(a, b); ctx.lineTo(e, f); ctx.stroke();
+        }
+        const [a, b] = V.S(t.x, t.top);
+        ctx.fillStyle = '#546e7a';
+        ctx.fillRect(a - s * 0.5, b - s * 0.15, s, s * 0.3);
+        ctx.fillStyle = Math.sin(time * 4 + t.x) > 0 ? '#ff1744' : '#7f0000';
+        ctx.beginPath(); ctx.arc(a, b - s * 0.35, Math.max(2, s * 0.13), 0, TAU); ctx.fill();
       });
       // plants on top
       plants.forEach(p => drawPlant(ctx, V, p, time));
@@ -358,7 +378,7 @@ export function createScenery(level) {
         ctx.beginPath(); ctx.arc(a, b - s * 0.4, Math.max(2, s * 0.13), 0, TAU); ctx.fill();
       });
       // finish flag (checkered)
-      const fx = Math.min(level.flag, 39), fy = level.right[1];
+      const fx = level.flag, fy = level.right[1];
       const [fa, fb] = V.S(fx, fy);
       ctx.strokeStyle = '#5d4037'; ctx.lineWidth = Math.max(2, s * 0.1);
       ctx.beginPath(); ctx.moveTo(fa, fb); ctx.lineTo(fa, fb - s * 3); ctx.stroke();
@@ -731,6 +751,54 @@ function drawBuried(ctx, V, f, time) {
       [[-0.55, 0.2], [0.5, 0.25], [0.6, 0.15]].forEach(([x, y]) => { ctx.beginPath(); ctx.ellipse(x, y, 0.07, 0.04, 0, 0, TAU); ctx.fill(); });
       break;
     }
+  }
+  ctx.restore();
+}
+
+// a ship, drawn at its place on the water. k = how big (far away = small), alpha = see-through
+export function drawBoat(ctx, V, level, b, k, alpha, time) {
+  const [sx, sy] = V.S(b.x, level.water);
+  const s = V.L.s * k;
+  ctx.save();
+  ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
+  ctx.translate(sx, sy + Math.sin(time * 2 + b.x) * s * 0.06);
+  ctx.rotate(Math.sin(time * 1.3 + b.x) * 0.015);
+  ctx.scale(s, -s); // now in metres, y up, waterline at 0
+  const w = b.w, h = b.h;
+  if (b.kind === 'barge') {
+    ctx.fillStyle = '#37474f';
+    ctx.beginPath(); ctx.moveTo(-w / 2, 1.2); ctx.lineTo(w / 2, 1.2); ctx.lineTo(w / 2 - 0.6, -1); ctx.lineTo(-w / 2 + 0.6, -1); ctx.fill();
+    ctx.fillStyle = '#c62828';
+    ctx.fillRect(-w / 2 + 0.2, 0.75, w - 0.4, 0.2);
+    // stacked containers
+    const cw = w * 0.8, cols = Math.max(2, Math.round(cw / 2.4)), bw = cw / cols, rows = Math.max(1, Math.round((h - 1.2) / 1.1)), bh = (h - 1.2) / rows;
+    const paint = ['#ef5350', '#42a5f5', '#66bb6a', '#ffca28', '#ab47bc', '#ff7043'];
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+      ctx.fillStyle = paint[(r * 3 + c * 5) % paint.length];
+      ctx.fillRect(-cw / 2 + c * bw + 0.04, 1.2 + r * bh + 0.03, bw - 0.08, bh - 0.06);
+      ctx.fillStyle = 'rgba(0,0,0,.15)';
+      for (let i = 1; i < 5; i++) ctx.fillRect(-cw / 2 + c * bw + bw * i / 5, 1.2 + r * bh + 0.08, 0.04, bh - 0.16);
+    }
+  } else {
+    const sw = w * 0.55;
+    ctx.fillStyle = '#6d4c41';
+    ctx.beginPath(); ctx.moveTo(-w / 2, 1.2); ctx.lineTo(w / 2, 1.2); ctx.lineTo(w / 2 - 0.9, -1); ctx.lineTo(-w / 2 + 0.5, -1); ctx.fill();
+    ctx.fillStyle = '#ffca28';
+    ctx.fillRect(-w / 2 + 0.15, 0.8, w - 0.3, 0.14);
+    ctx.fillStyle = '#4e342e';
+    ctx.fillRect(-0.09, 1.2, 0.18, h - 1.2);
+    // two square sails
+    const top = h - 0.5, mid = 1.6 + (top - 1.6) * 0.5;
+    const puff = Math.sin(time * 1.5 + b.x) * 0.08;
+    [[1.6, mid - 0.15], [mid + 0.15, top]].forEach(([y0, y1], i) => {
+      const ww = sw * (i ? 0.8 : 1) / 2;
+      ctx.fillStyle = i ? '#fff8e1' : '#fffde7';
+      ctx.beginPath(); ctx.moveTo(-ww, y0); ctx.quadraticCurveTo(0, y0 - 0.25 - puff, ww, y0); ctx.lineTo(ww, y1); ctx.lineTo(-ww, y1); ctx.fill();
+      ctx.fillStyle = '#e53935';
+      ctx.fillRect(-ww, y0 + (y1 - y0) * 0.45, ww * 2, (y1 - y0) * 0.14);
+    });
+    ctx.fillStyle = '#e53935';
+    ctx.beginPath(); ctx.moveTo(0, h); ctx.lineTo(0.8, h - 0.22 + puff); ctx.lineTo(0, h - 0.45); ctx.fill();
   }
   ctx.restore();
 }

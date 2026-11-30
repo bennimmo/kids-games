@@ -7,10 +7,11 @@ import { startLoop } from '../../js/engine/loop.js';
 import { sound } from '../../js/engine/sound.js';
 import { icon } from '../../js/engine/icons.js';
 import { LEVELS } from './levels.js';
-import { createScenery } from './art.js';
-import { createSim, STEP, MATERIALS, VEHICLES, beamLen, beamCost, keyOf } from './sim.js';
+import { createScenery, drawBoat } from './art.js';
+import { createSim, STEP, MATERIALS, VEHICLES, beamLen, beamCost, keyOf, boatBoxes } from './sim.js';
 
-const WORLD_W = 40, WORLD_H = 22;
+const WORLD_H = 22;
+const CUT_KEY = 'bridge-builder:cuts';
 const STARS_KEY = 'bridge-builder:stars';
 const DESIGN_KEY = 'bridge-builder:designs';
 const EASY_KEY = 'bridge-builder:easy';
@@ -42,7 +43,12 @@ export function mount(stage) {
   // easy mode: no money limit, every level open, every material, stronger beams, no stars
   let easy = load(EASY_KEY, false) === true;
   let easyDone = load(EASY_DONE_KEY, {});
-  const mats = () => (easy ? MAT_KEYS : level.materials);
+  const mats = () => (easy ? [...MAT_KEYS, ...(level.materials.includes('hydro') ? ['hydro'] : [])] : level.materials);
+  const WW = () => (level || LEVELS[0]).width || 40;
+  // split joints: dots that let go while the pistons are open. One list per level.
+  let cutsAll = load(CUT_KEY, {});
+  let cuts = new Set();
+  let follow = true, buildCam = null, hydroTold = false;
   let levelIdx = 0, level = null;
   let beams = [];          // [{a:[x,y], b:[x,y], m}]
   let history = [];        // undo: [{add: beam} | {remove: beam, at} | {clear: beams}]
@@ -68,7 +74,7 @@ export function mount(stage) {
   function bounds(lv) {
     const xs = lv.anchors.map(a => a[0]);
     const ys = lv.anchors.map(a => a[1]);
-    const x0 = Math.max(0, Math.min(...xs) - 4), x1 = Math.min(WORLD_W, Math.max(Math.max(...xs) + 4, lv.flag + 2));
+    const x0 = Math.max(0, Math.min(...xs) - 4), x1 = Math.min(lv.width || 40, Math.max(Math.max(...xs) + 4, lv.flag + 2));
     const y0 = lv.water - 1.8, y1 = Math.min(WORLD_H, Math.max(...ys) + 5);
     return { x0, x1, y0, y1 };
   }
@@ -81,18 +87,30 @@ export function mount(stage) {
     const s = Math.min(w / (B.x1 - B.x0), h / (B.y1 - B.y0));
     const ox = (w - (B.x1 - B.x0) * s) / 2, oy = top + (h - (B.y1 - B.y0) * s) / 2;
     // zoom: everything is scaled by cam.z, then slid by cam.x / cam.y (screen pixels)
-    return { s: s * cam.z, ox: ox * cam.z + cam.x, oy: oy * cam.z + cam.y, vx0: B.x0, vy1: B.y1 };
+    return { s: s * cam.z, ox: ox * cam.z + cam.x, oy: oy * cam.z + cam.y, vx0: B.x0, vy1: B.y1, s0: s, ox0: ox, oy0: oy, span: B.x1 - B.x0 };
   }
   const cam = { z: 1, x: 0, y: 0 };
+  const maxZ = () => 4 * WW() / 40; // giant levels can zoom in further
+  // on giant levels the camera zooms in and follows the action (wx, wy in metres)
+  function followCam(wx, wy, dt) {
+    const L = layout();
+    const z = Math.min(maxZ(), L.span / 38);
+    if (z < 1.2 || !follow) return;
+    const k = Math.min(1, dt * 3);
+    cam.z += (z - cam.z) * k;
+    cam.x += (view.width / 2 - cam.z * (L.ox0 + (wx - L.vx0) * L.s0) - cam.x) * k;
+    cam.y += (view.height * 0.5 - cam.z * (L.oy0 + (L.vy1 - wy) * L.s0) - cam.y) * k;
+    clampCam();
+  }
   function clampCam() {
-    cam.z = Math.max(1, Math.min(4, cam.z));
+    cam.z = Math.max(1, Math.min(maxZ(), cam.z));
     cam.x = Math.max(view.width * (1 - cam.z), Math.min(0, cam.x));
     cam.y = Math.max(view.height * (1 - cam.z), Math.min(0, cam.y));
     ui.querySelector('.bb-zoom .out')?.toggleAttribute('disabled', cam.z <= 1.001);
   }
   // zoom by k, keeping the screen point (mx, my) still
   function zoomAt(k, mx, my) {
-    const z = Math.max(1, Math.min(4, cam.z * k));
+    const z = Math.max(1, Math.min(maxZ(), cam.z * k));
     cam.x = mx - z * (mx - cam.x) / cam.z;
     cam.y = my - z * (my - cam.y) / cam.z;
     cam.z = z;
@@ -117,6 +135,7 @@ export function mount(stage) {
     const pts = [];
     const seen = new Set(allNodes().map(n => keyOf(n.p)));
     for (const b of beams) {
+      if (b.m === 'hydro') continue; // a piston is one piece
       const dx = b.b[0] - b.a[0], dy = b.b[1] - b.a[1];
       const n = gcd(Math.abs(dx), Math.abs(dy));
       for (let k = 1; k < n; k++) {
@@ -128,7 +147,7 @@ export function mount(stage) {
   }
   const gcd = (a, b) => (b ? gcd(b, a % b) : a);
   function splitAt(p) { // returns undo info, or null if p is not along a beam
-    const i = beams.findIndex(b => !same(b.a, p) && !same(b.b, p) && distToSeg(p, b.a, b.b) < 1e-6);
+    const i = beams.findIndex(b => b.m !== 'hydro' && !same(b.a, p) && !same(b.b, p) && distToSeg(p, b.a, b.b) < 1e-6);
     if (i < 0) return null;
     const orig = beams[i];
     const parts = [{ a: orig.a, b: p, m: orig.m }, { a: p, b: orig.b, m: orig.m }];
@@ -177,7 +196,7 @@ export function mount(stage) {
   function check(from, to) {
     if (!to || same(from, to)) return 'none';
     const b = { a: from, b: to, m: mat };
-    if (to[0] < 0 || to[0] > WORLD_W || to[1] > WORLD_H - 0.5) return 'Off the edge';
+    if (to[0] < 0 || to[0] > WW() || to[1] > WORLD_H - 0.5) return 'Off the edge';
     if (to[1] <= level.water) return 'Not in the water';
     if (!isAnchor(to) && insideRock(to)) return 'Not inside the rock';
     const mid = [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2];
@@ -210,7 +229,7 @@ export function mount(stage) {
           <button class="${easy ? 'on' : ''}" data-easy="1">Easy</button>
         </div>
         <p class="bb-mode-sub">${easy ? 'Easy: no money limit, all levels, all materials, stronger beams, drive on any beam. No stars.' : 'Normal: stick to the budget and earn stars.'}</p>
-        ${[['Part 1 · Learn to build', 0, 12], ['Part 2 · Big jobs', 12, LEVELS.length]].map(([title, from, to]) => `
+        ${[['Part 1 · Learn to build', 0, 12], ['Part 2 · Big jobs', 12, 30], ['Part 3 · Ships and giants', 30, LEVELS.length]].map(([title, from, to]) => `
         <div class="ui-label">${title}</div>
         <div class="bb-levels ui-choices tight">
           ${LEVELS.slice(from, to).map((lv, k) => {
@@ -245,6 +264,8 @@ export function mount(stage) {
     beams = (designs[i] || []).filter(b => MATERIALS[b.m] && mats().includes(b.m));
     history = [];
     if (!mats().includes(mat)) mat = 'road';
+    cuts = new Set(cutsAll[i] || []);
+    buildCam = null;
     resetCam();
     tipShown = false;
     particles = [];
@@ -254,6 +275,7 @@ export function mount(stage) {
   function enterBuild() {
     mode = 'build';
     sim = null;
+    if (buildCam) { Object.assign(cam, buildCam); buildCam = null; }
     drag = null;
     slow = false;
     ui.innerHTML = `
@@ -295,6 +317,7 @@ export function mount(stage) {
       sound.pop();
       history.push({ clear: beams });
       beams = [];
+      cuts.clear();
       changed();
     };
     q('.bb-go').onclick = () => { sound.pop(); mode === 'build' ? test() : enterBuild(); };
@@ -309,12 +332,15 @@ export function mount(stage) {
   function pickMat(m) {
     if (m !== 'erase' && !mats().includes(m)) return;
     mat = m;
+    if (m === 'hydro' && !hydroTold) { hydroTold = true; toast('Tap a piston: push or pull. Tap a dot: split it'); }
     ui.querySelectorAll('.bb-mat').forEach(b => b.classList.toggle('on', b.dataset.m === m));
   }
 
   function keepDesign() {
     designs[levelIdx] = beams;
     save(DESIGN_KEY, designs);
+    cutsAll[levelIdx] = [...cuts];
+    save(CUT_KEY, cutsAll);
   }
 
   function changed() {
@@ -335,6 +361,8 @@ export function mount(stage) {
       });
     }
     if (h.remove) beams.splice(h.at, 0, h.remove);
+    if (h.cut) cuts.has(h.cut) ? cuts.delete(h.cut) : cuts.add(h.cut);
+    if (h.flip) h.flip.push = !h.flip.push;
     if (h.clear) beams = h.clear;
     changed();
   }
@@ -376,7 +404,10 @@ export function mount(stage) {
     acc = 0;
     endT = 0;
     if (!easy && spent() > level.budget) { toast('Over budget! Delete some beams'); sound.bump(); return; }
-    sim = createSim(level, beams, { strength: easy ? 1.5 : 1, anyDrive: easy });
+    sim = createSim(level, beams, { strength: easy ? 1.5 : 1, anyDrive: easy, splits: [...cuts] });
+    buildCam = { ...cam };
+    follow = true;
+    if (level.boats) { sound.tone(196, 0.5, 'sawtooth', 0.1, 185); toast('Ship coming through!'); }
     rec = { frames: [capture()], snaps: [], steps: 0, endAt: null };
     ui.querySelector('.bb-tip')?.classList.remove('show');
     updateHud();
@@ -464,6 +495,7 @@ export function mount(stage) {
       return;
     }
     if (touches.size > 2) return;
+    if (mode !== 'build') follow = false; // you take over the camera
     const p = pointer(e);
     if (mode === 'build' && mat === 'erase') {
       erasing = true;
@@ -472,10 +504,10 @@ export function mount(stage) {
     }
     const from = mode === 'build' ? nearestNode(p, pickRadius()) : null;
     if (from) {
-      drag = { from, to: null, ok: false, why: 'none', raw: p };
+      drag = { from, to: null, ok: false, why: 'none', raw: p, sx: e.clientX, sy: e.clientY, far: 0 };
       return;
     }
-    pan = { x: e.clientX, y: e.clientY, moved: 0, onBeam: mode === 'build' && beamAt(p, Math.max(0.3, 18 / layout().s)) >= 0 };
+    pan = { x: e.clientX, y: e.clientY, moved: 0, beam: mode === 'build' ? beams[beamAt(p, Math.max(0.3, 18 / layout().s))] : null };
   }
   function onMove(e) {
     if (!touches.has(e.pointerId)) return;
@@ -500,6 +532,7 @@ export function mount(stage) {
     if (!drag) return;
     const p = pointer(e);
     drag.raw = p;
+    drag.far = Math.max(drag.far, Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy));
     const to = target(drag.from, p, pickRadius() * 0.8);
     if (!drag.to || !to || !same(to, drag.to)) {
       drag.to = to;
@@ -514,7 +547,15 @@ export function mount(stage) {
     erasing = false;
     if (pan) {
       // a tap (not a slide) on empty sky: help them out
-      if (mode === 'build' && mat !== 'erase' && (pan.moved || 0) < 8) toast(pan.onBeam ? 'Pick Delete to remove beams' : 'Start from a dot');
+      if (mode === 'build' && mat !== 'erase' && (pan.moved || 0) < 8) {
+        if (pan.beam && pan.beam.m === 'hydro') { // tap a piston: push <-> pull
+          pan.beam.push = !pan.beam.push;
+          history.push({ flip: pan.beam });
+          sound.tok();
+          toast(pan.beam.push ? 'Push: gets longer' : 'Pull: gets shorter');
+          changed();
+        } else toast(pan.beam ? 'Pick Delete to remove beams' : 'Start from a dot');
+      }
       pan = null;
       return;
     }
@@ -531,6 +572,14 @@ export function mount(stage) {
     } else if (d.why && d.why !== 'none') {
       toast(d.why);
       sound.bump();
+    } else if (d.far < 8 && mats().includes('hydro') && allNodes().some(n => same(n.p, d.from))) {
+      // tap a dot: split joint on / off
+      const k = keyOf(d.from);
+      cuts.has(k) ? cuts.delete(k) : cuts.add(k);
+      history.push({ cut: k });
+      sound.tok();
+      toast(cuts.has(k) ? 'Split: lets go when pistons open' : 'Joined again');
+      changed();
     }
   }
   canvas.addEventListener('pointerdown', onDown);
@@ -570,7 +619,13 @@ export function mount(stage) {
     particles = particles.filter(p => p.life > 0);
     shake = Math.max(0, shake - dt * 1.6);
     if (!sim || mode === 'build') return;
-    if (mode === 'replay') { stepReplay(dt); return; }
+    if (mode === 'replay') {
+      stepReplay(dt);
+      const f = rec.frames[rp.i];
+      if (f) focusOn(f.t, f.cars, dt);
+      return;
+    }
+    focusOn(sim.state.time, sim.cars.map(c => { const q = c.chassis.getPosition(); return { x: q.x, y: q.y }; }), dt);
 
     acc += dt * (slow ? 0.3 : 1);
     while (acc >= STEP) {
@@ -592,11 +647,14 @@ export function mount(stage) {
         burst(ev.x, ev.y + 0.2, 30, ['#e1f5fe', '#81d4fa', '#fff'], 7);
         scenery?.ripple(ev.x, true);
       }
+      if (ev.type === 'open') sound.whoosh();
+      if (ev.type === 'shut') sound.tok();
+      if (ev.type === 'boatcrash') { shake = 0.6; sound.bump(); sound.splash(); burst(ev.x, ev.y, 26, ['#fff', '#8d6e63', '#ffca28', '#eceff1'], 7); rec?.snaps.push({ i: rec.frames.length - 1, x: ev.x, y: ev.y }); }
       if (ev.type === 'arrive') sound.tone(880, 0.15, 'triangle', 0.18, 1320);
       if (ev.type === 'win') { sound.win(); sound.cheer(); burst(level.flag, level.right[1] + 3, 50, ['#ffeb3b', '#e53935', '#42a5f5', '#66bb6a', '#fff'], 8); }
       if (ev.type === 'lose') {
         sound.bump();
-        toast({ splash: 'Splash! 💦 Fix your bridge', flip: 'Flipped over!', fell: 'Oh no! It fell!', stuck: 'Stuck! Try again' }[ev.reason]);
+        toast({ boat: 'Crunch! The ship hit your bridge', splash: 'Splash! 💦 Fix your bridge', flip: 'Flipped over!', fell: 'Oh no! It fell!', stuck: 'Stuck! Try again' }[ev.reason]);
         updateHud();
       }
     }
@@ -604,6 +662,16 @@ export function mount(stage) {
       endT += dt;
       if (endT > 1.6) showWin();
     }
+  }
+
+  // giant levels: look at the ship while it sails through, then at the front vehicle
+  function focusOn(t, cars, dt) {
+    if (WW() <= 48 || !sim) return;
+    const tl = sim.timeline;
+    if (level.boats && t < tl.drive - 0.3) { const tall = level.boats.reduce((m, b) => (b.h > m.h ? b : m)); followCam(tall.x, level.water + 5, dt); return; }
+    const going = cars.filter(c => c.x < level.flag - 0.5);
+    const c = going.length ? going.reduce((a, b) => (b.x > a.x ? b : a)) : cars[cars.length - 1];
+    followCam(c.x + 4, c.y, dt);
   }
 
   // ---------- draw ----------
@@ -619,7 +687,8 @@ export function mount(stage) {
   function drawGrid(L) {
     ctx.fillStyle = 'rgba(255,255,255,.45)';
     const r = Math.max(1, Math.min(2.5, L.s * 0.05));
-    for (let x = 0; x <= WORLD_W; x++) for (let y = Math.ceil(level.water + 0.01); y <= WORLD_H - 1; y++) {
+    if (L.s < 7) return; // zoomed right out on a giant level: too small to see
+    for (let x = 0; x <= WW(); x++) for (let y = Math.ceil(level.water + 0.01); y <= WORLD_H - 1; y++) {
       if (insideRock([x, y])) continue;
       const [a, b] = toScreen(L, x, y);
       ctx.fillRect(a - r, b - r, r * 2, r * 2);
@@ -633,11 +702,39 @@ export function mount(stage) {
     return `hsl(${h}, 85%, ${50 - s * 8}%)`;
   }
 
-  function beamShape(L, a, b, m, stress) {
+  function beamShape(L, a, b, m, stress, push, l0) {
     const M = MATERIALS[m];
     const [x0, y0] = toScreen(L, a[0], a[1]);
     const [x1, y1] = toScreen(L, b[0], b[1]);
     ctx.lineCap = 'round';
+    if (m === 'hydro') {
+      // a thin shiny rod sliding out of a fat yellow cylinder
+      const len = Math.hypot(x1 - x0, y1 - y0) || 1, ux = (x1 - x0) / len, uy = (y1 - y0) / len;
+      const w = Math.max(5, M.thick * L.s);
+      ctx.strokeStyle = '#eceff1'; ctx.lineWidth = w * 0.45;
+      ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+      const cl = Math.min(len * 0.9, (l0 ? l0 * L.s : len) * 0.55);
+      ctx.lineCap = 'butt';
+      ctx.strokeStyle = 'rgba(0,0,0,.4)'; ctx.lineWidth = w + 2;
+      ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x0 + ux * cl, y0 + uy * cl); ctx.stroke();
+      ctx.strokeStyle = stress === undefined ? M.color : stressColor(stress); ctx.lineWidth = w;
+      ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x0 + ux * cl, y0 + uy * cl); ctx.stroke();
+      ctx.lineCap = 'round';
+      if (push !== undefined) { // build mode: arrows show push (apart) or pull (together)
+        const mx = (x0 + x1) / 2, my = (y0 + y1) / 2, s = Math.max(6, w * 1.1);
+        ctx.fillStyle = '#1a237e';
+        for (const side of [-1, 1]) {
+          const dir = push ? side : -side;
+          const cx = mx + ux * side * s * 1.5, cy = my + uy * side * s * 1.5;
+          ctx.beginPath();
+          ctx.moveTo(cx + ux * dir * s, cy + uy * dir * s);
+          ctx.lineTo(cx - ux * dir * s * 0.4 - uy * s * 0.8, cy - uy * dir * s * 0.4 + ux * s * 0.8);
+          ctx.lineTo(cx - ux * dir * s * 0.4 + uy * s * 0.8, cy - uy * dir * s * 0.4 - ux * s * 0.8);
+          ctx.fill();
+        }
+      }
+      return;
+    }
     if (m === 'cable') {
       ctx.strokeStyle = stress === undefined ? M.color : stressColor(stress);
       ctx.lineWidth = Math.max(2, L.s * 0.1);
@@ -681,9 +778,17 @@ export function mount(stage) {
     }
   }
 
-  function drawDot(L, p, fixed, hot) {
+  function drawDot(L, p, fixed, hot, cut) {
     const [x, y] = toScreen(L, p[0], p[1]);
     const r = Math.max(4, Math.min(fixed ? 13 : 10, L.s * (fixed ? 0.28 : 0.2))) * (hot ? 1.4 : 1);
+    if (cut) { // split joint: two halves with a gap
+      ctx.lineWidth = Math.max(1.5, L.s * 0.06);
+      for (const side of [-1, 1]) {
+        ctx.fillStyle = side < 0 ? '#40c4ff' : '#ff4081'; ctx.strokeStyle = '#fff';
+        ctx.beginPath(); ctx.arc(x + side * r * 0.25, y, r * 1.15, side < 0 ? Math.PI / 2 : -Math.PI / 2, side < 0 ? Math.PI * 1.5 : Math.PI / 2); ctx.closePath(); ctx.fill(); ctx.stroke();
+      }
+      return;
+    }
     ctx.fillStyle = fixed ? '#ff7043' : '#fff';
     ctx.strokeStyle = fixed ? '#fff' : '#37474f';
     ctx.lineWidth = Math.max(1.5, L.s * 0.06);
@@ -693,8 +798,8 @@ export function mount(stage) {
   function drawBuild(L) {
     drawGrid(L);
     // roads behind, then supports, then cables
-    const order = { road: 0, wood: 1, steel: 2, cable: 3 };
-    [...beams].sort((a, b) => order[a.m] - order[b.m]).forEach(b => beamShape(L, b.a, b.b, b.m));
+    const order = { road: 0, wood: 1, steel: 2, cable: 3, hydro: 4 };
+    [...beams].sort((a, b) => order[a.m] - order[b.m]).forEach(b => beamShape(L, b.a, b.b, b.m, undefined, b.m === 'hydro' ? !!b.push : undefined));
     if (drag) {
       const M = MATERIALS[mat];
       const [cx, cy] = toScreen(L, drag.from[0], drag.from[1]);
@@ -730,7 +835,7 @@ export function mount(stage) {
       const [x, y] = toScreen(L, q[0], q[1]);
       ctx.beginPath(); ctx.arc(x, y, Math.max(3, Math.min(7, L.s * 0.13)) * (keyOf(q) === hot ? 1.6 : 1), 0, 7); ctx.stroke();
     });
-    allNodes().forEach(n => drawDot(L, n.p, n.fixed, keyOf(n.p) === hot));
+    allNodes().forEach(n => drawDot(L, n.p, n.fixed, keyOf(n.p) === hot, cuts.has(keyOf(n.p)) && mats().includes('hydro')));
   }
 
   // a snapshot of the moving bridge: where everything is and how hard each beam is pulled
@@ -747,7 +852,7 @@ export function mount(stage) {
         const rev = p.src.b[0] < p.src.a[0];
         parts.push({ a: rev ? b : a, b: rev ? a : b, m: p.m, s, peak: p.peak = Math.max(p.peak || 0, s || 0) });
       } else if (p.joints[0] && p.joints[0].j) {
-        parts.push({ a: pos(p.na), b: pos(p.nb), m: p.m, s, peak: p.peak = Math.max(p.peak || 0, s || 0) });
+        parts.push({ a: pos(p.na), b: pos(p.nb), m: p.m, s, l0: p.L0, peak: p.peak = Math.max(p.peak || 0, s || 0) });
       }
     }
     const nodes = [...sim.nodes.values()].map(n => ({ p: pos(n), fixed: n.fixed }));
@@ -765,9 +870,9 @@ export function mount(stage) {
   }
 
   function drawFrame(L, f, labels) {
-    const order = { road: 0, wood: 1, steel: 2, cable: 3 };
+    const order = { road: 0, wood: 1, steel: 2, cable: 3, hydro: 4 };
     const parts = [...f.parts].sort((a, b) => order[a.m] - order[b.m]);
-    for (const p of parts) beamShape(L, p.a, p.b, p.m, p.s);
+    for (const p of parts) beamShape(L, p.a, p.b, p.m, p.s, undefined, p.l0);
     for (const n of f.nodes) {
       const [x, y] = toScreen(L, n.p[0], n.p[1]);
       ctx.fillStyle = n.fixed ? '#ff7043' : '#eceff1';
@@ -944,6 +1049,31 @@ export function mount(stage) {
     ctx.globalAlpha = 1;
   }
 
+  // ships: far away and small, then right in the bridge's way, then off past us
+  function drawBoats(L, V, t, front) {
+    if (!level.boats) return;
+    if (t === null) { // build mode: show where the ship will be
+      if (front) return;
+      for (const b of level.boats) {
+        drawBoat(ctx, V, level, b, 1, 0.4, time);
+        ctx.setLineDash([6, 5]); ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(255,255,255,.9)';
+        for (const box of boatBoxes(level, b)) {
+          const [x0, y0] = toScreen(L, box.x0, Math.min(box.y1, WORLD_H)), [x1, y1] = toScreen(L, box.x1, Math.max(box.y0, level.water));
+          ctx.strokeRect(x0, y0, x1 - x0, y1 - y0);
+        }
+        ctx.setLineDash([]);
+      }
+      return;
+    }
+    const tl = sim.timeline;
+    const past = t > tl.boat1;
+    if (past !== front) return;
+    for (const b of level.boats) {
+      if (!past) { const u = Math.min(1, t / tl.boat0); drawBoat(ctx, V, level, b, 0.15 + 0.85 * u * u, 1, time); }
+      else { const u = (t - tl.boat1) / 1.2; if (u < 1) drawBoat(ctx, V, level, b, 1 + u * 0.9, 1 - u, time); }
+    }
+  }
+
   function draw() {
     ctx.clearRect(0, 0, view.width, view.height);
     if (!level) { // menu backdrop
@@ -960,9 +1090,12 @@ export function mount(stage) {
     scenery.sky(ctx, V, time);
     scenery.waterBack(ctx, V, time);
     scenery.land(ctx, V, time);
+    const bt = mode === 'build' ? null : mode === 'replay' && rec ? rec.frames[rp.i].t : sim ? sim.state.time : null;
+    if (mode === 'build' || sim) drawBoats(L, V, bt, false);
     if (mode === 'build') drawBuild(L);
     else if (mode === 'replay' && rec) drawFrame(L, rec.frames[rp.i], true);
     else if (sim) drawFrame(L, capture(), false);
+    if (sim && mode !== 'build') drawBoats(L, V, bt, true);
     scenery.waterFront(ctx, V, time);
     drawParticles(L);
     ctx.restore();

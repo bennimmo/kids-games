@@ -18,7 +18,32 @@ export const MATERIALS = {
   wood:  { name: 'Wood',  cost: 40,  maxLen: 3.2, thick: 0.2,  density: 45,  strength: 20000, color: '#d7a35d' },
   steel: { name: 'Steel', cost: 90,  maxLen: 4.5, thick: 0.18, density: 100, strength: 55000, color: '#90a4ae' },
   cable: { name: 'Cable', cost: 25,  maxLen: 14,  thick: 0.07, density: 0,   strength: 45000, color: '#37474f', rope: true },
+  // a piston pulls shorter (or pushes longer) to open the bridge for a ship, then goes back
+  hydro: { name: 'Piston', cost: 150, maxLen: 8,   thick: 0.24, density: 0,   strength: 80000, color: '#ffb300', piston: true },
 };
+export const PISTON_PULL = 0.6, PISTON_PUSH = 1.35;  // how far a piston moves (x its length)
+const MOVE = 2;        // seconds a piston takes to move
+
+// a ship as two boxes: the hull in the water, and sails / cargo above it
+export function boatBoxes(level, b) {
+  const up = b.kind === 'barge' ? b.w * 0.8 : b.w * 0.55;
+  return [
+    { x0: b.x - b.w / 2, x1: b.x + b.w / 2, y0: level.water - 1, y1: level.water + 1.2 },
+    { x0: b.x - up / 2, x1: b.x + up / 2, y0: level.water + 1.2, y1: level.water + b.h },
+  ];
+}
+function segHitsBox(a, b, r) {
+  // Liang-Barsky clip of the segment against the box
+  let t0 = 0, t1 = 1;
+  const dx = b[0] - a[0], dy = b[1] - a[1];
+  for (const [p, q] of [[-dx, a[0] - r.x0], [dx, r.x1 - a[0]], [-dy, a[1] - r.y0], [dy, r.y1 - a[1]]]) {
+    if (Math.abs(p) < 1e-9) { if (q < 0) return false; continue; }
+    const t = q / p;
+    if (p < 0) { if (t > t1) return false; if (t > t0) t0 = t; }
+    else { if (t < t0) return false; if (t < t1) t1 = t; }
+  }
+  return true;
+}
 
 // things that drive across. mass in kg.
 export const VEHICLES = {
@@ -34,6 +59,7 @@ const pull = q => q.rope ? Math.abs(q.j.m_impulse || 0) / STEP : q.j.getReaction
 export const keyOf = p => `${p[0]},${p[1]}`;
 
 // opts.strength: beams this many times stronger (easy mode)
+// opts.splits:   keys of joints that come apart while the pistons are open
 export function createSim(level, beams, opts = {}) {
   const strong = opts.strength || 1;
   const world = new planck.World({ gravity: Vec2(0, -GRAVITY) });
@@ -50,16 +76,46 @@ export function createSim(level, beams, opts = {}) {
   // ---- dots ----
   const anchors = new Set(level.anchors.map(keyOf));
   const nodes = new Map(); // key -> { body, x, y, fixed }
-  const nodeAt = p => {
-    const k = keyOf(p);
-    if (nodes.has(k)) return nodes.get(k);
-    let n;
-    if (anchors.has(k)) n = { body: ground, x: p[0], y: p[1], fixed: true };
-    else {
-      const body = world.createBody({ type: 'dynamic', position: Vec2(p[0], p[1]) });
-      body.createFixture(planck.Circle(0.12), { density: 300, filterCategoryBits: BEAM, filterMaskBits: 0 });
-      n = { body, x: p[0], y: p[1], fixed: false };
+  const newNode = p => {
+    const body = world.createBody({ type: 'dynamic', position: Vec2(p[0], p[1]) });
+    body.createFixture(planck.Circle(0.12), { density: 300, filterCategoryBits: BEAM, filterMaskBits: 0 });
+    return { body, x: p[0], y: p[1], fixed: false };
+  };
+  // split joints: beams going left hold one half, beams going right the other.
+  // (a split joint on a fixed dot lets go of everything)
+  const hasPiston = beams.some(b => MATERIALS[b.m].piston);
+  const splitKeys = new Set();
+  if (hasPiston) for (const k of opts.splits || []) {
+    const touching = beams.filter(b => keyOf(b.a) === k || keyOf(b.b) === k);
+    const x = +k.split(',')[0];
+    const lefts = touching.filter(b => (keyOf(b.a) === k ? b.b[0] : b.a[0]) < x).length;
+    if (anchors.has(k) ? touching.length : lefts && lefts < touching.length) splitKeys.add(k);
+  }
+  const locks = []; // { A, B, j } the two halves of a split joint, pinned together when shut
+  // pinned centre to centre, so two halves that are a little apart get pulled together
+  const lockUp = L => {
+    L.j = world.createJoint(planck.RevoluteJoint({
+      collideConnected: false,
+      localAnchorA: L.A.fixed ? Vec2(L.A.x, L.A.y) : Vec2(0, 0), localAnchorB: Vec2(0, 0),
+    }, L.A.body, L.B.body));
+  };
+  const nodeAt = (p, other) => {
+    let k = keyOf(p);
+    if (splitKeys.has(k)) {
+      const base = k, side = anchors.has(k) ? 'R' : other[0] < p[0] ? 'L' : 'R';
+      k = base + '|' + side;
+      if (!nodes.has(k)) {
+        const n = newNode(p);
+        nodes.set(k, n);
+        const mateKey = base + '|' + (side === 'L' ? 'R' : 'L');
+        const mate = anchors.has(base) ? { body: ground, x: p[0], y: p[1], fixed: true } : nodes.get(mateKey);
+        if (anchors.has(base)) nodes.set(mateKey, mate);
+        if (mate) { const L = { A: mate, B: n }; lockUp(L); locks.push(L); }
+      }
+      return nodes.get(k);
     }
+    if (nodes.has(k)) return nodes.get(k);
+    const n = anchors.has(k) ? { body: ground, x: p[0], y: p[1], fixed: true } : newNode(p);
     nodes.set(k, n);
     return n;
   };
@@ -67,11 +123,28 @@ export function createSim(level, beams, opts = {}) {
   // ---- beams ----
   const parts = beams.map(b => {
     const M = MATERIALS[b.m];
-    const na = nodeAt(b.a), nb = nodeAt(b.b);
+    const na = nodeAt(b.a, b.b), nb = nodeAt(b.b, b.a);
     const L = beamLen(b);
-    const part = { m: b.m, src: b, stress: 0, broken: false, joints: [], body: null };
+    const part = { m: b.m, src: b, stress: 0, broken: false, joints: [], body: null, na, nb };
+    if (M.piston) {
+      if (na.fixed && nb.fixed) return part;
+      // a real piston: a little cylinder pinned to one dot, with a motor that slides the other dot
+      // along it. The motor only pushes so hard, so a stuck piston just stops.
+      const ang = Math.atan2(nb.y - na.y, nb.x - na.x);
+      const cyl = world.createBody({ type: 'dynamic', position: Vec2(na.x, na.y), angle: ang });
+      cyl.createFixture(planck.Box(0.3, 0.15, Vec2(0.3, 0), 0), { density: 200, filterCategoryBits: BEAM, filterMaskBits: 0 });
+      world.createJoint(planck.RevoluteJoint({ collideConnected: false }, cyl, na.body, Vec2(na.x, na.y)));
+      part.target = b.push ? PISTON_PUSH : PISTON_PULL;
+      part.L0 = L; part.full = L * (part.target - 1);
+      const j = world.createJoint(planck.PrismaticJoint({
+        collideConnected: false, enableLimit: true,
+        lowerTranslation: Math.min(0, part.full), upperTranslation: Math.max(0, part.full),
+        enableMotor: true, maxMotorForce: M.strength * strong * 0.4, motorSpeed: 0,
+      }, cyl, nb.body, Vec2(nb.x, nb.y), Vec2(Math.cos(ang), Math.sin(ang))));
+      part.joints.push({ j, end: 1 });
+      return part;
+    }
     if (M.rope) {
-      part.na = na; part.nb = nb;
       if (na.fixed && nb.fixed) return part; // between two fixed dots: nothing to hold
       // (planck's RopeJoint only takes one anchor point, so give both ends as local points)
       const j = world.createJoint(planck.RopeJoint({
@@ -121,6 +194,70 @@ export function createSim(level, beams, opts = {}) {
     });
   }
 
+  // ---- what happens when ----
+  // pistons open -> ships sail through -> pistons shut -> vehicles drive
+  const pistons = parts.filter(p => p.L0);
+  const boats = level.boats || [];
+  const tl = { open0: null, close0: null, boat0: null, boat1: null, drive: SETTLE };
+  if (pistons.length) {
+    tl.open0 = SETTLE;
+    if (boats.length) { tl.boat0 = tl.open0 + MOVE + 0.4; tl.boat1 = tl.boat0 + 1.2; tl.close0 = tl.boat1 + 0.3; }
+    else tl.close0 = tl.open0 + MOVE + 0.8;
+    tl.drive = tl.close0 + MOVE + 0.9;
+  } else if (boats.length) { tl.boat0 = 1.6; tl.boat1 = 2.8; tl.drive = 3; }
+  const smooth = u => (u <= 0 ? 0 : u >= 1 ? 1 : u * u * (3 - 2 * u));
+  const openAmount = t => (tl.open0 === null ? 0 : t < tl.close0 ? smooth((t - tl.open0) / MOVE) : 1 - smooth((t - tl.close0) / MOVE));
+  const posOf = n => (n.fixed ? [n.x, n.y] : [n.body.getPosition().x, n.body.getPosition().y]);
+  const ends = p => {
+    if (!p.body) return [posOf(p.na), posOf(p.nb)];
+    const c = p.body.getPosition(), a = p.body.getAngle(), h = beamLen(p.src) / 2;
+    return [[c.x - Math.cos(a) * h, c.y - Math.sin(a) * h], [c.x + Math.cos(a) * h, c.y + Math.sin(a) * h]];
+  };
+  let unlocked = false, relocked = false;
+  function movePistons() {
+    const t = state.time;
+    if (tl.open0 === null) return;
+    if (!unlocked && t >= tl.open0) {
+      unlocked = true;
+      locks.forEach(L => { world.destroyJoint(L.j); L.j = null; });
+      events.push({ type: 'open' });
+    }
+    const amt = openAmount(t);
+    for (const p of pistons) {
+      const j = p.joints[0].j;
+      if (!j) continue;
+      // steer the motor towards where the piston should be right now
+      const err = p.full * amt - j.getJointTranslation();
+      if (relocked) continue;
+      j.setMotorSpeed(Math.max(-2, Math.min(2, err * 5)));
+      p.na.body.setAwake(true); p.nb.body.setAwake(true);
+    }
+    if (!relocked && t >= tl.close0 + MOVE + 0.15) {
+      relocked = true;
+      // split joints click shut again if the two halves came back together
+      locks.forEach(L => {
+        const a = posOf(L.A), b = posOf(L.B);
+        if (Math.hypot(a[0] - b[0], a[1] - b[1]) < 0.8) lockUp(L);
+      });
+      // pistons relax now: their end stops carry the load, not the motors
+      pistons.forEach(p => { const j = p.joints[0].j; if (j) { j.setMaxMotorForce(MATERIALS.hydro.strength * 0.03); j.setMotorSpeed(0); j.setLimits(Math.min(0, p.full) - 0.04, Math.max(0, p.full) + 0.04); } });
+      events.push({ type: 'shut' });
+    }
+  }
+  let boatHit = false;
+  function checkBoats() {
+    if (boatHit || tl.boat0 === null || state.time < tl.boat0 || state.time > tl.boat1) return;
+    for (const b of boats) for (const box of boatBoxes(level, b)) for (const p of parts) {
+      if (p.broken || p.snapped) continue;
+      const [a, c] = ends(p);
+      if (!segHitsBox(a, c, box)) continue;
+      boatHit = true;
+      events.push({ type: 'boatcrash', x: Math.max(box.x0, Math.min(box.x1, (a[0] + c[0]) / 2)), y: Math.max(box.y0, Math.min(box.y1, (a[1] + c[1]) / 2)) });
+      p.joints.forEach((q, i) => breakPart(p, i));
+      return;
+    }
+  }
+
   // ---- vehicles ----
   // they drive in a line at the same speed (the slowest one's), so nobody bumps
   const speed = Math.min(...level.vehicles.map(id => VEHICLES[id].speed));
@@ -142,9 +279,8 @@ export function createSim(level, beams, opts = {}) {
     if (p.joints.every(q => !q.j)) p.broken = true;
     if (!p.snapped) {
       p.snapped = true;
-      const n = jj.end === 0 ? keyOf(p.src.a) : keyOf(p.src.b);
-      const node = nodes.get(n);
-      const pos = node.body.getWorldPoint ? (node.fixed ? Vec2(node.x, node.y) : node.body.getPosition()) : Vec2(node.x, node.y);
+      const node = jj.end === 0 ? p.na : p.nb;
+      const pos = node.fixed ? Vec2(node.x, node.y) : node.body.getPosition();
       events.push({ type: 'snap', x: pos.x, y: pos.y, m: p.m });
     }
   }
@@ -152,7 +288,8 @@ export function createSim(level, beams, opts = {}) {
   function step() {
     if (state.status !== 'running') return;
     state.time += STEP;
-    const driving = state.time > SETTLE;
+    const driving = state.time > tl.drive;
+    movePistons();
     for (const c of cars) {
       if (c.done) continue;
       const go = driving;
@@ -163,7 +300,9 @@ export function createSim(level, beams, opts = {}) {
     // how hard is each beam being pulled?
     for (const p of parts) {
       if (p.broken) continue;
-      const strength = MATERIALS[p.m].strength * strong;
+      // while the pistons are swinging the bridge about, go easy on it
+      const moving = tl.open0 !== null && state.time < tl.drive + 0.5 ? 1.8 : 1;
+      const strength = MATERIALS[p.m].strength * strong * moving;
       let worst = 0, worstI = -1;
       p.joints.forEach((q, i) => {
         if (!q.j) return;
@@ -175,6 +314,8 @@ export function createSim(level, beams, opts = {}) {
       p.stress = p.load;
       if (p.load > 1 && state.time > 0.05) breakPart(p, worstI);
     }
+
+    checkBoats();
 
     // vehicles
     for (const c of cars) {
@@ -195,11 +336,12 @@ export function createSim(level, beams, opts = {}) {
       const up = Math.cos(c.chassis.getAngle());
       c.flipT = up < 0 ? (c.flipT || 0) + STEP : 0;
     }
-    if (state.arrived === cars.length) { state.status = 'won'; events.push({ type: 'win' }); }
+    if (boatHit) lose('boat');
+    else if (state.arrived === cars.length) { state.status = 'won'; events.push({ type: 'win' }); }
     else if (cars.some(c => c.splashed)) lose('splash');
     else if (cars.some(c => c.flipT > 1.5)) lose('flip');
     else if (cars.some(c => c.chassis.getPosition().y < level.water - 6)) lose('fell');
-    else if (state.time > 45) lose('stuck');
+    else if (state.time > tl.drive + 45 + (level.width || 40) * 0.4) lose('stuck');
   }
 
   function lose(reason) {
@@ -225,7 +367,7 @@ export function createSim(level, beams, opts = {}) {
     }
   }
 
-  return { world, state, step, stepFree, parts, nodes, cars, maxStress: () => Math.max(0, ...parts.map(p => p.broken ? 0 : p.stress)) };
+  return { world, state, step, stepFree, parts, nodes, cars, timeline: tl, locks, maxStress: () => Math.max(0, ...parts.map(p => p.broken ? 0 : p.stress)) };
 }
 
 function makeVehicle(world, spec, id, x, groundY) {

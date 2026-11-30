@@ -70,6 +70,7 @@
 .sw-road { background: linear-gradient(#424242 0 45%, #6d4c41 45%); }
 .sw-wood { background: #d7a35d; box-shadow: inset 0 0 0 1px rgba(0,0,0,.3); }
 .sw-steel { background: linear-gradient(#90a4ae, #cfd8dc 50%, #90a4ae); }
+.sw-hydro { background: linear-gradient(90deg, #ffb300 0 55%, #eceff1 55%); box-shadow: inset 0 0 0 1px rgba(0,0,0,.3); }
 .sw-cable { height: 3px !important; margin: 3.5px 0; background: #cfd8dc; }
 
 /* replay */

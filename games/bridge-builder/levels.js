@@ -9,12 +9,17 @@
 // vehicles:      what drives across, in order
 // materials:     what you can build with
 // tip:           shown when the level starts
+// width:         how wide the world is (40 if not given). Big ones scroll.
+// towers:        steel towers standing in the river {x, top, at: [heights of dots]}. Cars drive past them.
+// boats:         ships that sail through before the cars go {x, w, h, kind: 'ship' | 'barge'}
+//                (h = how tall above the water). Open up with pistons, or build over them.
 
 function make(o) {
   const [lx, ly] = o.left, [rx, ry] = o.right;
+  const width = o.width || 40;
   const rocks = [
     { x: -80, y: -2, w: lx + 80, h: ly + 2 },
-    { x: rx, y: -2, w: 120 - rx, h: ry + 2 },
+    { x: rx, y: -2, w: width + 80 - rx, h: ry + 2 },
   ];
   const anchors = [[lx, ly], [rx, ry], [lx, ly - 2], [rx, ry - 2]];
   (o.pillars || []).forEach(p => {
@@ -23,6 +28,7 @@ function make(o) {
   });
   (o.posts || []).forEach(p => anchors.push([p.x, p.top]));
   (o.ledges || []).forEach(p => anchors.push(p));
+  (o.towers || []).forEach(t => t.at.forEach(y => anchors.push([t.x, y])));
   return {
     water: 4,
     materials: ['road', 'wood'],
@@ -30,7 +36,8 @@ function make(o) {
     rocks,
     anchors,
     start: [lx - 6, ly],
-    flag: Math.min(rx + 6, 38.5),
+    width,
+    flag: Math.min(rx + 6, width - 1.5),
   };
 }
 
@@ -276,6 +283,109 @@ export const LEVELS = [
     budget: 20300, stars: [17600, 15650],
     vehicles: ['truck', 'bus', 'truck', 'bus'],
     materials: ['road', 'wood', 'steel', 'cable'],
-    tip: 'The very last one. Good luck, engineer!',
+    tip: 'A monster. Good luck, engineer!',
+  }),
+  // ---- part 3: ships and giants ----
+  make({
+    name: 'Mind the Mast',
+    left: [13, 10], right: [27, 10],
+    boats: [{ x: 20, w: 5, h: 6.5, kind: 'ship' }],
+    budget: 7100, stars: [6100, 5350],
+    vehicles: ['car', 'car'],
+    materials: ['road', 'wood', 'steel'],
+    tip: 'A ship sails through first! Build your road up and over it.',
+  }),
+  make({
+    name: 'Lift Off',
+    left: [16, 9], right: [24, 9],
+    boats: [{ x: 21.5, w: 4.6, h: 8.5, kind: 'ship' }],
+    budget: 2800, stars: [2400, 2150],
+    vehicles: ['car'],
+    materials: ['road', 'wood', 'hydro'],
+    tip: 'Too tall to go over! Tap the far dot so it lets go. Add a piston from the low dot to lift the road. Tap the piston to make it push.',
+  }),
+  make({
+    name: 'Tower Bridge',
+    left: [14, 9], right: [26, 9],
+    boats: [{ x: 20, w: 5, h: 9, kind: 'ship' }],
+    budget: 4500, stars: [3850, 3400],
+    vehicles: ['van', 'car'],
+    materials: ['road', 'wood', 'hydro'],
+    tip: 'Two halves this time. Tap the middle dot to split it.',
+  }),
+  make({
+    name: 'Long Way',
+    width: 70,
+    left: [8, 10], right: [62, 10],
+    pillars: [{ x: 20, w: 2, top: 6 }, { x: 34, w: 2, top: 3 }, { x: 48, w: 2, top: 7 }],
+    budget: 28900, stars: [24750, 21900],
+    vehicles: ['truck', 'van'],
+    materials: ['road', 'wood', 'steel'],
+    tip: 'A giant! Pinch to zoom in. The camera follows the truck.',
+  }),
+  make({
+    name: 'Barge Lane',
+    left: [8, 8], right: [32, 8],
+    posts: [{ x: 7, top: 16 }, { x: 33, top: 16 }],
+    boats: [{ x: 20, w: 16, h: 3.4, kind: 'barge' }],
+    budget: 13800, stars: [11800, 10450],
+    vehicles: ['truck'],
+    materials: ['road', 'wood', 'steel', 'cable'],
+    tip: 'A big barge slides under. Nothing can hang down in its way!',
+  }),
+  make({
+    name: 'Cable Giant',
+    width: 80,
+    left: [8, 10], right: [72, 10],
+    towers: [{ x: 22, top: 20, at: [10, 20] }, { x: 40, top: 20, at: [10, 20] }, { x: 58, top: 20, at: [10, 20] }],
+    budget: 27800, stars: [23850, 21050],
+    vehicles: ['bus', 'truck'],
+    materials: ['road', 'wood', 'steel', 'cable'],
+    tip: 'Three towers in the river. Hang the road from them.',
+  }),
+  make({
+    name: 'Harbour Gate',
+    left: [10, 10], right: [30, 10],
+    pillars: [{ x: 19, w: 2, top: 10 }],
+    towers: [{ x: 20, top: 16, at: [16] }],
+    boats: [{ x: 14, w: 5, h: 9, kind: 'ship' }, { x: 26, w: 5, h: 9, kind: 'ship' }],
+    budget: 8500, stars: [7300, 6450],
+    vehicles: ['van', 'van'],
+    materials: ['road', 'wood', 'steel', 'hydro'],
+    tip: 'Two ships! Pull both sides up from the tower in the middle.',
+  }),
+  make({
+    name: 'Downhill Dash',
+    width: 70,
+    left: [8, 14], right: [60, 8],
+    pillars: [{ x: 24, w: 2, top: 12 }, { x: 42, w: 2, top: 10 }],
+    budget: 23800, stars: [20400, 18000],
+    vehicles: ['truck', 'car', 'car'],
+    materials: ['road', 'wood', 'steel'],
+  }),
+  make({
+    name: 'Sky Harbour',
+    width: 80,
+    left: [8, 11], right: [72, 11],
+    pillars: [{ x: 19, w: 1, top: 6 }, { x: 30, w: 2, top: 11 }, { x: 48, w: 2, top: 11 }, { x: 60, w: 1, top: 6 }],
+    ledges: [[32, 7], [48, 7]],
+    boats: [{ x: 40, w: 6, h: 10, kind: 'ship' }],
+    budget: 34900, stars: [29900, 26400],
+    vehicles: ['van', 'car', 'van'],
+    materials: ['road', 'wood', 'steel', 'cable', 'hydro'],
+    tip: 'Long roads each side, and a drawbridge in the middle.',
+  }),
+  make({
+    name: 'Mega Bridge',
+    width: 110,
+    left: [8, 10], right: [102, 10],
+    pillars: [{ x: 18, w: 1, top: 5 }, { x: 62, w: 2, top: 10 }, { x: 76, w: 2, top: 10 }, { x: 89, w: 1, top: 6 }],
+    towers: [{ x: 30, top: 20, at: [10, 20] }, { x: 52, top: 20, at: [10, 20] }],
+    ledges: [[64, 6], [76, 6]],
+    boats: [{ x: 41, w: 14, h: 4, kind: 'barge' }, { x: 70, w: 5, h: 9, kind: 'ship' }],
+    budget: 46900, stars: [40200, 35550],
+    vehicles: ['truck', 'bus', 'van'],
+    materials: ['road', 'wood', 'steel', 'cable', 'hydro'],
+    tip: 'The very last one. Everything you know, all in one!',
   }),
 ];
