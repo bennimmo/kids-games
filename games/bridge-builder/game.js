@@ -46,6 +46,9 @@ export function mount(stage) {
   let sim = null, acc = 0, time = 0, endT = 0, slow = false;
   let particles = [], shake = 0;
   let tipShown = false;
+  // replay: every 2nd physics step is saved, so you can scrub back and see the loads
+  let rec = null;          // { frames: [], snaps: [{i, x, y}], endAt }
+  let rp = { i: 0, playing: false, speed: 1, acc: 0 };
 
   // ---------- helpers ----------
   const spent = () => beams.reduce((a, b) => a + beamCost(b), 0);
@@ -242,6 +245,7 @@ export function mount(stage) {
           <button class="ui-hud-btn bb-btn levels" aria-label="Levels">${icon('menu')}</button>
           <button class="ui-hud-btn bb-btn undo" aria-label="Undo">${icon('undo')}</button>
           <button class="ui-hud-btn bb-btn clear" aria-label="Clear all">${icon('trash')}</button>
+          <button class="ui-btn bb-rep" aria-label="Replay">${icon('retry')} Replay</button>
           <button class="ui-btn go bb-go" aria-label="Test">${icon('play')} Test</button>
         </div>
       </div>
@@ -272,6 +276,7 @@ export function mount(stage) {
       changed();
     };
     q('.bb-go').onclick = () => { sound.pop(); mode === 'build' ? test() : enterBuild(); };
+    q('.bb-rep').onclick = () => { sound.pop(); startReplay(); };
     ui.querySelectorAll('.bb-mat').forEach(b => b.onclick = () => { sound.tok(); pickMat(b.dataset.m); });
     q('.bb-zoom .in').onclick = () => { sound.tok(); zoomAt(1.5, view.width / 2, view.height / 2); };
     q('.bb-zoom .out').onclick = () => { sound.tok(); cam.z <= 1.8 ? resetCam() : zoomAt(1 / 1.5, view.width / 2, view.height / 2); };
@@ -324,7 +329,9 @@ export function mount(stage) {
       <span class="st">${[1, 2, 3].map(n => `<b class="${n <= st ? 'on' : ''}">${icon('star')}</b>`).join('')}</span>`;
     const testing = mode !== 'build';
     const gb = ui.querySelector('.bb-go');
-    const lost = sim && sim.state.status === 'lost';
+    const lost = sim && (sim.state.status === 'lost' || mode === 'replay');
+    const canReplay = mode !== 'replay' && sim && sim.state.status !== 'running' && rec && rec.frames.length > 10;
+    ui.querySelector('.bb-rep').classList.toggle('show', !!canReplay);
     gb.innerHTML = testing ? `${icon(lost ? 'edit' : 'stop')} ${lost ? 'Fix it' : 'Stop'}` : `${icon('play')} Test`;
     gb.classList.toggle('go', !testing);
     gb.classList.toggle('danger', testing && !lost);
@@ -341,6 +348,7 @@ export function mount(stage) {
     acc = 0;
     endT = 0;
     sim = createSim(level, beams);
+    rec = { frames: [capture()], snaps: [], steps: 0, endAt: null };
     ui.querySelector('.bb-tip')?.classList.remove('show');
     updateHud();
   }
@@ -371,6 +379,7 @@ export function mount(stage) {
         <div class="ui-row bb-foot">
           <button class="ui-btn ghost levels">${icon('menu')} Levels</button>
           <span class="ui-row">
+            <button class="ui-btn replay">${icon('retry')} Replay</button>
             <button class="ui-btn again">${icon('edit')} Improve</button>
             ${last ? '' : `<button class="ui-btn primary next">${icon('next')} Next</button>`}
           </span>
@@ -378,6 +387,7 @@ export function mount(stage) {
       </div>`;
     ui.appendChild(pop);
     pop.querySelector('.again').onclick = () => { sound.pop(); enterBuild(); };
+    pop.querySelector('.replay').onclick = () => { sound.pop(); pop.remove(); startReplay(); };
     pop.querySelector('.levels').onclick = () => { sound.pop(); showMenu(); };
     const nx = pop.querySelector('.next');
     if (nx) nx.onclick = () => { sound.pop(); startLevel(levelIdx + 1); };
@@ -530,14 +540,17 @@ export function mount(stage) {
     particles = particles.filter(p => p.life > 0);
     shake = Math.max(0, shake - dt * 1.6);
     if (!sim || mode === 'build') return;
+    if (mode === 'replay') { stepReplay(dt); return; }
 
     acc += dt * (slow ? 0.3 : 1);
     while (acc >= STEP) {
       if (sim.state.status === 'running') sim.step(); else sim.stepFree();
       acc -= STEP;
+      record();
     }
     for (const ev of sim.state.events.splice(0)) {
       if (ev.type === 'snap') {
+        rec?.snaps.push({ i: rec.frames.length - 1, x: ev.x, y: ev.y });
         shake = Math.min(0.6, shake + 0.25);
         slow = true; setTimeout(() => { slow = false; }, 700);
         sound.tone(ev.m === 'steel' ? 900 : ev.m === 'cable' ? 1400 : 300, 0.18, 'square', 0.16, 60);
@@ -690,32 +703,135 @@ export function mount(stage) {
     allNodes().forEach(n => drawDot(L, n.p, n.fixed, keyOf(n.p) === hot));
   }
 
-  function drawTest(L) {
-    const order = { road: 0, wood: 1, steel: 2, cable: 3 };
-    const parts = [...sim.parts].sort((a, b) => order[a.m] - order[b.m]);
-    for (const p of parts) {
+  // a snapshot of the moving bridge: where everything is and how hard each beam is pulled
+  function capture() {
+    const pos = n => (n.fixed ? [n.x, n.y] : [n.body.getPosition().x, n.body.getPosition().y]);
+    const parts = [];
+    for (const p of sim.parts) {
       const s = p.broken || p.snapped ? undefined : p.stress;
       if (p.body) {
-        const pos = p.body.getPosition(), ang = p.body.getAngle(), hl = beamLen(p.src) / 2;
+        const c0 = p.body.getPosition(), ang = p.body.getAngle(), hl = beamLen(p.src) / 2;
         const c = Math.cos(ang), sn = Math.sin(ang);
-        const a = [pos.x - c * hl, pos.y - sn * hl], b = [pos.x + c * hl, pos.y + sn * hl];
+        const a = [c0.x - c * hl, c0.y - sn * hl], b = [c0.x + c * hl, c0.y + sn * hl];
         // road was built right-to-left? keep its deck under the line the same way
         const rev = p.src.b[0] < p.src.a[0];
-        beamShape(L, rev ? b : a, rev ? a : b, p.m, s);
+        parts.push({ a: rev ? b : a, b: rev ? a : b, m: p.m, s, peak: p.peak = Math.max(p.peak || 0, s || 0) });
       } else if (p.joints[0] && p.joints[0].j) {
-        const pa = p.na.fixed ? [p.na.x, p.na.y] : [p.na.body.getPosition().x, p.na.body.getPosition().y];
-        const pb = p.nb.fixed ? [p.nb.x, p.nb.y] : [p.nb.body.getPosition().x, p.nb.body.getPosition().y];
-        beamShape(L, pa, pb, p.m, s);
+        parts.push({ a: pos(p.na), b: pos(p.nb), m: p.m, s, peak: p.peak = Math.max(p.peak || 0, s || 0) });
       }
     }
-    for (const n of sim.nodes.values()) {
-      const pos = n.fixed ? [n.x, n.y] : [n.body.getPosition().x, n.body.getPosition().y];
-      const [x, y] = toScreen(L, pos[0], pos[1]);
+    const nodes = [...sim.nodes.values()].map(n => ({ p: pos(n), fixed: n.fixed }));
+    const cars = sim.cars.map(c => {
+      const q = c.chassis.getPosition();
+      return { id: c.id, spec: c.spec, x: q.x, y: q.y, a: c.chassis.getAngle(),
+        wheels: c.wheels.map(w => { const wp = w.getPosition(); return { x: wp.x, y: wp.y, a: w.getAngle() }; }) };
+    });
+    return { t: sim.state.time, parts, nodes, cars };
+  }
+  function record() {
+    if (!rec || rec.endAt !== null && sim.state.time - rec.endAt > 2.5) return;
+    if (rec.endAt === null && sim.state.status !== 'running') rec.endAt = sim.state.time;
+    if (++rec.steps % 2 === 0 && rec.frames.length < 1800) rec.frames.push(capture());
+  }
+
+  function drawFrame(L, f, labels) {
+    const order = { road: 0, wood: 1, steel: 2, cable: 3 };
+    const parts = [...f.parts].sort((a, b) => order[a.m] - order[b.m]);
+    for (const p of parts) beamShape(L, p.a, p.b, p.m, p.s);
+    for (const n of f.nodes) {
+      const [x, y] = toScreen(L, n.p[0], n.p[1]);
       ctx.fillStyle = n.fixed ? '#ff7043' : '#eceff1';
       ctx.strokeStyle = '#37474f'; ctx.lineWidth = 1.5;
-      ctx.beginPath(); ctx.arc(x, y, Math.max(3, L.s * (n.fixed ? 0.22 : 0.14)), 0, 7); ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.arc(x, y, Math.max(3, Math.min(10, L.s * (n.fixed ? 0.22 : 0.14))), 0, 7); ctx.fill(); ctx.stroke();
     }
-    sim.cars.forEach(c => drawVehicle(L, c));
+    f.cars.forEach(c => drawVehicle(L, c));
+    if (!labels) return;
+    // load % on the beams working hardest
+    ctx.font = `900 ${Math.round(Math.max(11, Math.min(16, L.s * 0.45)))}px Nunito, system-ui, sans-serif`;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    parts.filter(p => p.s !== undefined && p.s >= 0.5).sort((a, b) => b.s - a.s).slice(0, 8).forEach(p => {
+      const [x, y] = toScreen(L, (p.a[0] + p.b[0]) / 2, (p.a[1] + p.b[1]) / 2);
+      const txt = Math.round(Math.min(p.s, 1.5) * 100) + '%';
+      const w = ctx.measureText(txt).width + 10, h = Math.max(18, L.s * 0.6);
+      ctx.fillStyle = p.s >= 0.9 ? 'rgba(198,40,40,.92)' : p.s >= 0.7 ? 'rgba(230,81,0,.9)' : 'rgba(16,18,38,.8)';
+      ctx.beginPath(); ctx.roundRect ? ctx.roundRect(x - w / 2, y - h / 2, w, h, 6) : ctx.rect(x - w / 2, y - h / 2, w, h); ctx.fill();
+      ctx.fillStyle = '#fff';
+      ctx.fillText(txt, x, y + 1);
+    });
+    // where things snapped (shown for a moment after it happens)
+    rec.snaps.forEach(sn => {
+      const age = rp.i - sn.i;
+      if (age < 0 || age > 45) return;
+      const [x, y] = toScreen(L, sn.x, sn.y);
+      const r = Math.max(14, L.s * 0.7) * (1 + age / 45);
+      ctx.globalAlpha = 1 - age / 45;
+      ctx.fillStyle = '#ffeb3b';
+      ctx.strokeStyle = '#d32f2f'; ctx.lineWidth = 3;
+      ctx.beginPath();
+      for (let k = 0; k < 16; k++) {
+        const an = k / 16 * Math.PI * 2, rr = k % 2 ? r * 0.5 : r;
+        ctx.lineTo(x + Math.cos(an) * rr, y + Math.sin(an) * rr);
+      }
+      ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#d32f2f';
+      ctx.font = `900 ${Math.round(r * 0.45)}px Nunito, system-ui, sans-serif`;
+      ctx.fillText('SNAP', x, y + 1);
+      ctx.globalAlpha = 1;
+    });
+  }
+
+  // ---------- replay ----------
+  function startReplay() {
+    if (!rec || rec.frames.length < 2) return;
+    mode = 'replay';
+    slow = false;
+    const first = rec.snaps[0];
+    // start a little before the first snap, paused, so you can see what went wrong
+    rp = { i: first ? Math.max(0, first.i - 45) : 0, playing: true, speed: first ? 0.5 : 1, acc: 0 };
+    ui.querySelector('.bb-replay')?.remove();
+    const n = rec.frames.length - 1;
+    const panel = document.createElement('div');
+    panel.className = 'bb-replay';
+    panel.innerHTML = `
+      <button class="ui-hud-btn bb-btn rp-play" aria-label="Play">${icon('pause')}</button>
+      <div class="rp-track">
+        <input type="range" min="0" max="${n}" step="1" value="${rp.i}" aria-label="Replay time">
+        <div class="rp-ticks">${rec.snaps.map(sn => `<i style="left:${sn.i / n * 100}%"></i>`).join('')}</div>
+      </div>
+      <button class="ui-btn small rp-speed">${rp.speed === 1 ? '1×' : '½×'}</button>
+      ${first ? `<button class="ui-btn small rp-snap">Snap!</button>` : ''}
+      <div class="rp-key"><span>Load</span><b></b><span>Snap</span></div>`;
+    ui.appendChild(panel);
+    const range = panel.querySelector('input');
+    range.oninput = () => { rp.i = +range.value; rp.playing = false; syncReplay(); };
+    panel.querySelector('.rp-play').onclick = () => {
+      if (rp.i >= n) rp.i = 0;
+      rp.playing = !rp.playing; syncReplay();
+    };
+    panel.querySelector('.rp-speed').onclick = () => {
+      rp.speed = rp.speed === 1 ? 0.5 : rp.speed === 0.5 ? 0.25 : 1; syncReplay();
+    };
+    panel.querySelector('.rp-snap')?.addEventListener('click', () => { rp.i = first.i; rp.playing = false; syncReplay(); });
+    updateHud();
+    syncReplay();
+  }
+  function syncReplay() {
+    const panel = ui.querySelector('.bb-replay');
+    if (!panel) return;
+    const key = `${rp.i}|${rp.playing}|${rp.speed}`;
+    if (panel.dataset.k === key) return; // nothing changed
+    panel.dataset.k = key;
+    panel.querySelector('input').value = rp.i;
+    panel.querySelector('.rp-play').innerHTML = icon(rp.playing ? 'pause' : 'play');
+    panel.querySelector('.rp-speed').textContent = { 1: '1×', 0.5: '½×', 0.25: '¼×' }[rp.speed];
+  }
+  function stepReplay(dt) {
+    if (!rp.playing) return;
+    rp.acc += dt * rp.speed / (STEP * 2);
+    const n = rec.frames.length - 1;
+    while (rp.acc >= 1) { rp.acc -= 1; rp.i++; }
+    if (rp.i >= n) { rp.i = n; rp.playing = false; }
+    syncReplay();
   }
 
   function drawVehicle(L, car) {
@@ -723,22 +839,20 @@ export function mount(stage) {
     const s = L.s;
     // wheels
     car.wheels.forEach(w => {
-      const p = w.getPosition();
-      const [x, y] = toScreen(L, p.x, p.y);
+      const [x, y] = toScreen(L, w.x, w.y);
       const r = spec.wheelR * s;
       ctx.fillStyle = '#212121';
       ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill();
       ctx.fillStyle = '#bdbdbd';
       ctx.beginPath(); ctx.arc(x, y, r * 0.5, 0, 7); ctx.fill();
       ctx.strokeStyle = '#757575'; ctx.lineWidth = Math.max(1, r * 0.15);
-      const a = -w.getAngle();
+      const a = -w.a;
       ctx.beginPath(); ctx.moveTo(x + Math.cos(a) * r * 0.5, y + Math.sin(a) * r * 0.5); ctx.lineTo(x - Math.cos(a) * r * 0.5, y - Math.sin(a) * r * 0.5); ctx.stroke();
     });
-    const p = car.chassis.getPosition();
-    const [x, y] = toScreen(L, p.x, p.y);
+    const [x, y] = toScreen(L, car.x, car.y);
     ctx.save();
     ctx.translate(x, y);
-    ctx.rotate(-car.chassis.getAngle());
+    ctx.rotate(-car.a);
     ctx.scale(s, s);
     const w = spec.w, h = spec.h;
     const rr = (x0, y0, ww, hh, r) => { ctx.beginPath(); ctx.roundRect ? ctx.roundRect(x0, y0, ww, hh, r) : ctx.rect(x0, y0, ww, hh); };
@@ -817,7 +931,8 @@ export function mount(stage) {
     scenery.waterBack(ctx, V, time);
     scenery.land(ctx, V, time);
     if (mode === 'build') drawBuild(L);
-    else if (sim) drawTest(L);
+    else if (mode === 'replay' && rec) drawFrame(L, rec.frames[rp.i], true);
+    else if (sim) drawFrame(L, capture(), false);
     scenery.waterFront(ctx, V, time);
     drawParticles(L);
     ctx.restore();

@@ -65,6 +65,28 @@
 .sw-steel { background: linear-gradient(#90a4ae, #cfd8dc 50%, #90a4ae); }
 .sw-cable { height: 3px !important; margin: 3.5px 0; background: #cfd8dc; }
 
+/* replay */
+.bb-rep { display: none; height: 56px; font-size: 18px; }
+.bb-rep.show { display: inline-flex; }
+.bb-replay {
+  position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%);
+  width: min(760px, calc(100% - 24px)); display: flex; align-items: center; gap: 10px;
+  padding: 8px 12px; border-radius: 20px; flex-wrap: wrap;
+  background: rgba(16,18,38,.78); border: 1px solid rgba(255,255,255,.16);
+  -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+  pointer-events: auto; animation: bb-up .25s ease both;
+}
+@keyframes bb-up { from { transform: translate(-50%, 30px); opacity: 0; } }
+.bb-replay .bb-btn { width: 46px; height: 46px; font-size: 22px; flex: none; }
+.rp-track { position: relative; flex: 1; min-width: 140px; height: 40px; display: flex; align-items: center; }
+.rp-track input { width: 100%; margin: 0; accent-color: var(--accent); height: 30px; cursor: pointer; }
+.rp-ticks { position: absolute; left: 8px; right: 8px; top: 0; bottom: 0; pointer-events: none; }
+.rp-ticks i { position: absolute; top: 2px; width: 4px; height: 10px; margin-left: -2px; border-radius: 2px; background: #ef4444; box-shadow: 0 0 0 1px rgba(255,255,255,.6); }
+.bb-replay .ui-btn.small { flex: none; }
+.rp-snap { color: #fff; background: linear-gradient(180deg, #f87171, #dc2626); border: 0; }
+.rp-key { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 800; color: var(--ui-dim); flex: none; }
+.rp-key b { width: 70px; height: 10px; border-radius: 5px; background: linear-gradient(90deg, hsl(120,85%,50%), hsl(60,85%,46%), hsl(0,85%,42%)); }
+
 /* delete tool */
 .bb-erase .sw { width: auto !important; height: 14px !important; display: grid; place-items: center; font-size: 17px; color: #ff8a80; }
 .bb-erase.on { border-color: #ef4444; background: rgba(239,68,68,.25); }
@@ -98,6 +120,8 @@
   .bb-mat { min-width: 58px; padding: 4px 6px; }
   .bb-mat small { display: none; }
   .bb-cars { display: none; }
+  .bb-rep { height: 44px; font-size: 16px; }
+  .rp-key { display: none; }
   .bb-zoom { bottom: 84px; left: 10px; }
   .bb-zoom .bb-btn { width: 42px; height: 42px; font-size: 20px; }
   .bb-tip { top: 64px; font-size: 15px; }
