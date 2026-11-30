@@ -13,6 +13,8 @@ import { createSim, STEP, MATERIALS, VEHICLES, beamLen, beamCost, keyOf } from '
 const WORLD_W = 40, WORLD_H = 22;
 const STARS_KEY = 'bridge-builder:stars';
 const DESIGN_KEY = 'bridge-builder:designs';
+const EASY_KEY = 'bridge-builder:easy';
+const EASY_DONE_KEY = 'bridge-builder:easy-done';
 const HUD_H = 84;
 const MAT_KEYS = ['road', 'wood', 'steel', 'cable'];
 
@@ -37,6 +39,10 @@ export function mount(stage) {
 
   let stars = load(STARS_KEY, {});
   let designs = load(DESIGN_KEY, {});
+  // easy mode: no money limit, every level open, every material, stronger beams, no stars
+  let easy = load(EASY_KEY, false) === true;
+  let easyDone = load(EASY_DONE_KEY, {});
+  const mats = () => (easy ? MAT_KEYS : level.materials);
   let levelIdx = 0, level = null;
   let beams = [];          // [{a:[x,y], b:[x,y], m}]
   let history = [];        // undo: [{add: beam} | {remove: beam, at} | {clear: beams}]
@@ -53,7 +59,7 @@ export function mount(stage) {
   // ---------- helpers ----------
   const spent = () => beams.reduce((a, b) => a + beamCost(b), 0);
   const starsFor = cost => (cost <= level.stars[1] ? 3 : cost <= level.stars[0] ? 2 : 1);
-  const unlocked = i => i === 0 || stars[i - 1] > 0 || stars[i] > 0;
+  const unlocked = i => easy || i === 0 || stars[i - 1] > 0 || stars[i] > 0;
   const same = (p, q) => p[0] === q[0] && p[1] === q[1];
   const isAnchor = p => level.anchors.some(a => same(a, p));
   const money = n => '$' + n.toLocaleString('en-GB');
@@ -184,7 +190,7 @@ export function mount(stage) {
       return distToSeg(mid, q.a, q.b) < 1e-6 || distToSeg(qm, from, to) < 1e-6;
     };
     if (beams.some(along)) return 'Already a beam there';
-    if (spent() + beamCost(b) > level.budget) return 'Not enough money!';
+    if (!easy && spent() + beamCost(b) > level.budget) return 'Not enough money!';
     return '';
   }
 
@@ -199,6 +205,11 @@ export function mount(stage) {
         <div class="ui-kicker">${total} / ${LEVELS.length * 3} stars</div>
         <h2 class="ui-title">Bridge Builder</h2>
         <p class="ui-sub">Build a bridge that holds. Then watch them drive across!</p>
+        <div class="ui-seg bb-mode">
+          <button class="${easy ? '' : 'on'}" data-easy="0">Normal</button>
+          <button class="${easy ? 'on' : ''}" data-easy="1">Easy</button>
+        </div>
+        <p class="bb-mode-sub">${easy ? 'Easy: no money limit, all levels, all materials, stronger beams, drive on any beam. No stars.' : 'Normal: stick to the budget and earn stars.'}</p>
         ${[['Part 1 · Learn to build', 0, 12], ['Part 2 · Big jobs', 12, LEVELS.length]].map(([title, from, to]) => `
         <div class="ui-label">${title}</div>
         <div class="bb-levels ui-choices tight">
@@ -209,11 +220,19 @@ export function mount(stage) {
             return `<button class="bb-lv ui-choice ${open ? '' : 'locked'}" data-i="${i}" ${open ? '' : 'disabled'}>
               <span class="num">${open ? i + 1 : '🔒'}</span>
               <span class="nm">${lv.name}</span>
-              <span class="st">${[1, 2, 3].map(n => `<b class="${n <= st ? 'on' : ''}">${icon('star')}</b>`).join('')}</span>
+              <span class="st">${easy ? (easyDone[i] ? `<em class="done">${icon('check')}</em>` : '') : [1, 2, 3].map(n => `<b class="${n <= st ? 'on' : ''}">${icon('star')}</b>`).join('')}</span>
             </button>`;
           }).join('')}
         </div>`).join('')}
       </div></div>`;
+    ui.querySelectorAll('.bb-mode button').forEach(b => b.addEventListener('click', () => {
+      sound.tok();
+      easy = b.dataset.easy === '1';
+      save(EASY_KEY, easy);
+      const y = ui.querySelector('.bb-menu')?.scrollTop || 0;
+      showMenu();
+      const m = ui.querySelector('.bb-menu'); if (m) m.scrollTop = y;
+    }));
     ui.querySelectorAll('.bb-lv').forEach(b => b.addEventListener('click', () => {
       sound.pop();
       startLevel(+b.dataset.i);
@@ -223,9 +242,9 @@ export function mount(stage) {
   function startLevel(i) {
     levelIdx = i;
     level = LEVELS[i];
-    beams = (designs[i] || []).filter(b => MATERIALS[b.m] && level.materials.includes(b.m));
+    beams = (designs[i] || []).filter(b => MATERIALS[b.m] && mats().includes(b.m));
     history = [];
-    if (!level.materials.includes(mat)) mat = 'road';
+    if (!mats().includes(mat)) mat = 'road';
     resetCam();
     tipShown = false;
     particles = [];
@@ -239,7 +258,7 @@ export function mount(stage) {
     slow = false;
     ui.innerHTML = `
       <div class="bb-hud">
-        <div class="bb-title"><span class="n">${levelIdx + 1}</span> ${level.name}</div>
+        <div class="bb-title"><span class="n">${levelIdx + 1}</span> ${level.name}${easy ? ' <em class="bb-easy">Easy</em>' : ''}</div>
         <div class="bb-money">
           <div class="bar"><div class="fill"></div></div>
           <div class="txt"></div>
@@ -253,7 +272,7 @@ export function mount(stage) {
         </div>
       </div>
       <div class="bb-mats">
-        ${level.materials.map((m, n) => `<button class="bb-mat ${m === mat ? 'on' : ''}" data-m="${m}">
+        ${mats().map((m, n) => `<button class="bb-mat ${m === mat ? 'on' : ''}" data-m="${m}">
           <i class="sw sw-${m}"></i><span class="nm">${MATERIALS[m].name}</span><small>${money(MATERIALS[m].cost)}/m</small>
         </button>`).join('')}
         <button class="bb-mat bb-erase ${mat === 'erase' ? 'on' : ''}" data-m="erase">
@@ -288,7 +307,7 @@ export function mount(stage) {
   }
 
   function pickMat(m) {
-    if (m !== 'erase' && !level.materials.includes(m)) return;
+    if (m !== 'erase' && !mats().includes(m)) return;
     mat = m;
     ui.querySelectorAll('.bb-mat').forEach(b => b.classList.toggle('on', b.dataset.m === m));
   }
@@ -325,11 +344,17 @@ export function mount(stage) {
     if (!fill || !level) return;
     const used = spent();
     const left = level.budget - used;
-    fill.style.width = Math.max(0, left / level.budget * 100) + '%';
-    fill.classList.toggle('low', left < level.budget * 0.15);
-    const st = starsFor(used);
-    ui.querySelector('.bb-money .txt').innerHTML = `${money(left)} left
-      <span class="st">${[1, 2, 3].map(n => `<b class="${n <= st ? 'on' : ''}">${icon('star')}</b>`).join('')}</span>`;
+    if (easy) {
+      fill.style.width = '100%';
+      fill.classList.remove('low');
+      ui.querySelector('.bb-money .txt').innerHTML = `Spent ${money(used)} · no limit`;
+    } else {
+      fill.style.width = Math.max(0, left / level.budget * 100) + '%';
+      fill.classList.toggle('low', left < level.budget * 0.15);
+      const st = starsFor(used);
+      ui.querySelector('.bb-money .txt').innerHTML = left < 0 ? `Over budget by ${money(-left)}!` : `${money(left)} left
+        <span class="st">${[1, 2, 3].map(n => `<b class="${n <= st ? 'on' : ''}">${icon('star')}</b>`).join('')}</span>`;
+    }
     const testing = mode !== 'build';
     const gb = ui.querySelector('.bb-go');
     const lost = sim && (sim.state.status === 'lost' || mode === 'replay');
@@ -345,12 +370,13 @@ export function mount(stage) {
   }
 
   function test() {
-    if (!beams.some(b => b.m === 'road')) { toast('Build some road first!'); return; }
+    if (!beams.length || (!easy && !beams.some(b => b.m === 'road'))) { toast('Build some road first!'); return; }
     mode = 'test';
     drag = null;
     acc = 0;
     endT = 0;
-    sim = createSim(level, beams);
+    if (!easy && spent() > level.budget) { toast('Over budget! Delete some beams'); sound.bump(); return; }
+    sim = createSim(level, beams, { strength: easy ? 1.5 : 1, anyDrive: easy });
     rec = { frames: [capture()], snaps: [], steps: 0, endAt: null };
     ui.querySelector('.bb-tip')?.classList.remove('show');
     updateHud();
@@ -368,17 +394,18 @@ export function mount(stage) {
   function showWin() {
     mode = 'done';
     const cost = spent();
-    const got = starsFor(cost);
-    if (!(stars[levelIdx] >= got)) { stars[levelIdx] = got; save(STARS_KEY, stars); }
+    const got = easy ? 0 : starsFor(cost);
+    if (easy) { easyDone[levelIdx] = true; save(EASY_DONE_KEY, easyDone); }
+    else if (!(stars[levelIdx] >= got)) { stars[levelIdx] = got; save(STARS_KEY, stars); }
     const last = levelIdx >= LEVELS.length - 1;
     const pop = document.createElement('div');
     pop.className = 'bb-pop ui-overlay';
     pop.innerHTML = `
       <div class="card ui-panel">
         <div class="ui-kicker">Level ${levelIdx + 1} · ${level.name}</div>
-        <h3 class="ui-title">${got === 3 ? 'Master builder!' : got === 2 ? 'Great bridge!' : 'It held!'}</h3>
-        <div class="big-stars">${[1, 2, 3].map(n => `<b class="${n <= got ? 'on' : ''}" style="animation-delay:${n * 0.25}s">${icon('star')}</b>`).join('')}</div>
-        <p class="ui-sub">Cost ${money(cost)}. ${got < 3 ? `Spend ${money(level.stars[got === 2 ? 1 : 0])} or less for ${got + 1} stars.` : 'All the stars!'}</p>
+        <h3 class="ui-title">${easy ? 'You did it!' : got === 3 ? 'Master builder!' : got === 2 ? 'Great bridge!' : 'It held!'}</h3>
+        ${easy ? `<p class="ui-sub">Easy mode · cost ${money(cost)}. Try Normal mode to win stars.</p>` : `<div class="big-stars">${[1, 2, 3].map(n => `<b class="${n <= got ? 'on' : ''}" style="animation-delay:${n * 0.25}s">${icon('star')}</b>`).join('')}</div>
+        <p class="ui-sub">Cost ${money(cost)}. ${got < 3 ? `Spend ${money(level.stars[got === 2 ? 1 : 0])} or less for ${got + 1} stars.` : 'All the stars!'}</p>`}
         <div class="ui-row bb-foot">
           <button class="ui-btn ghost levels">${icon('menu')} Levels</button>
           <span class="ui-row">
@@ -523,7 +550,7 @@ export function mount(stage) {
     if (mode !== 'build') return;
     if (e.code === 'KeyZ') undo();
     const n = ['Digit1', 'Digit2', 'Digit3', 'Digit4'].indexOf(e.code);
-    if (n >= 0 && level.materials[n]) pickMat(level.materials[n]);
+    if (n >= 0 && mats()[n]) pickMat(mats()[n]);
     if (e.code === 'KeyX' || e.code === 'Delete' || e.code === 'Backspace') pickMat('erase');
   };
   window.addEventListener('keydown', onKey);

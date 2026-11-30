@@ -33,7 +33,9 @@ export const beamCost = b => Math.round(beamLen(b) * MATERIALS[b.m].cost);
 const pull = q => q.rope ? Math.abs(q.j.m_impulse || 0) / STEP : q.j.getReactionForce(1 / STEP).length();
 export const keyOf = p => `${p[0]},${p[1]}`;
 
-export function createSim(level, beams) {
+// opts.strength: beams this many times stronger (easy mode)
+export function createSim(level, beams, opts = {}) {
+  const strong = opts.strength || 1;
   const world = new planck.World({ gravity: Vec2(0, -GRAVITY) });
   const events = [];
   const state = { status: 'running', time: 0, reason: '', events, arrived: 0 };
@@ -84,13 +86,17 @@ export function createSim(level, beams) {
     const ang = Math.atan2(b.b[1] - b.a[1], b.b[0] - b.a[0]);
     const body = world.createBody({ type: 'dynamic', position: Vec2(cx, cy), angle: ang, angularDamping: 0.3 });
     const isRoad = b.m === 'road';
+    // easy mode: flat-ish wood and steel can be driven on too (only from above, so cars
+    // pass under top beams instead of crashing into them)
+    const drive = !isRoad && opts.anyDrive && Math.abs(Math.sin(ang)) < 0.5;
     // a road's top is on the line between its dots, so cars roll on smoothly from the cliff.
     // keep the road deck pointing up even if it was drawn right-to-left.
     const up = isRoad && Math.cos(ang) < 0 ? 1 : -1;
     body.createFixture(planck.Box(L / 2, M.thick / 2, Vec2(0, isRoad ? up * M.thick / 2 : 0), 0), {
       density: M.density, friction: 1,
-      filterCategoryBits: isRoad ? ROAD : BEAM,
-      filterMaskBits: isRoad ? CAR : 0, // beams pass through rock, so nothing gets jammed
+      filterCategoryBits: isRoad || drive ? ROAD : BEAM,
+      filterMaskBits: isRoad || drive ? CAR : 0, // beams pass through rock, so nothing gets jammed
+      userData: drive ? { drive: true, half: L / 2 } : null,
     });
     part.body = body;
     [na, nb].forEach((n, end) => {
@@ -99,6 +105,21 @@ export function createSim(level, beams) {
     });
     return part;
   });
+
+  // one-way beams: a wheel only lands on one if it is above the beam's line
+  if (opts.anyDrive) {
+    world.on('pre-solve', contact => {
+      const fa = contact.getFixtureA(), fb = contact.getFixtureB();
+      const beamF = fa.getUserData()?.drive ? fa : fb.getUserData()?.drive ? fb : null;
+      if (!beamF) return;
+      const other = beamF === fa ? fb : fa;
+      const bb = beamF.getBody();
+      const local = bb.getLocalPoint(other.getBody().getPosition());
+      // beam's local y is "up" when it points right; flip if it was drawn right-to-left
+      const up = Math.cos(bb.getAngle()) >= 0 ? local.y : -local.y;
+      if (up < 0.05 || Math.abs(local.x) > beamF.getUserData().half + 0.6) contact.setEnabled(false);
+    });
+  }
 
   // ---- vehicles ----
   // they drive in a line at the same speed (the slowest one's), so nobody bumps
@@ -142,7 +163,7 @@ export function createSim(level, beams) {
     // how hard is each beam being pulled?
     for (const p of parts) {
       if (p.broken) continue;
-      const strength = MATERIALS[p.m].strength;
+      const strength = MATERIALS[p.m].strength * strong;
       let worst = 0, worstI = -1;
       p.joints.forEach((q, i) => {
         if (!q.j) return;
@@ -194,7 +215,7 @@ export function createSim(level, beams) {
       if (p.broken) continue;
       let worst = 0, wi = -1;
       p.joints.forEach((q, i) => { if (q.j) { const f = pull(q); if (f > worst) { worst = f; wi = i; } } });
-      p.load = p.load * 0.7 + worst / MATERIALS[p.m].strength * 0.3;
+      p.load = p.load * 0.7 + worst / (MATERIALS[p.m].strength * strong) * 0.3;
       p.stress = p.load;
       if (p.load > 1) breakPart(p, wi);
     }

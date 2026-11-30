@@ -15,6 +15,13 @@
 .bb b .ic { margin: 0 .04em; }
 .bb-lv .st { font-size: 18px; letter-spacing: 1px; }
 
+/* easy / normal */
+.bb-mode button { min-width: 110px; }
+.bb-mode-sub { margin: -6px 0 0; font-size: 14px; font-weight: 700; color: var(--ui-dim); }
+.bb-lv .done { font-style: normal; color: #4ade80; font-size: 20px; }
+.bb-easy { font-style: normal; font-size: 12px; font-weight: 900; text-transform: uppercase; letter-spacing: .08em;
+  background: #4ade80; color: #14532d; border-radius: 8px; padding: 3px 7px; }
+
 /* top bar */
 .bb-hud {
   position: absolute; top: 0; left: 0; right: 0; height: 84px;
