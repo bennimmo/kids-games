@@ -199,8 +199,11 @@ export function mount(stage) {
         <div class="ui-kicker">${total} / ${LEVELS.length * 3} stars</div>
         <h2 class="ui-title">Bridge Builder</h2>
         <p class="ui-sub">Build a bridge that holds. Then watch them drive across!</p>
+        ${[['Part 1 · Learn to build', 0, 12], ['Part 2 · Big jobs', 12, LEVELS.length]].map(([title, from, to]) => `
+        <div class="ui-label">${title}</div>
         <div class="bb-levels ui-choices tight">
-          ${LEVELS.map((lv, i) => {
+          ${LEVELS.slice(from, to).map((lv, k) => {
+            const i = from + k;
             const open = unlocked(i);
             const st = stars[i] || 0;
             return `<button class="bb-lv ui-choice ${open ? '' : 'locked'}" data-i="${i}" ${open ? '' : 'disabled'}>
@@ -209,7 +212,7 @@ export function mount(stage) {
               <span class="st">${[1, 2, 3].map(n => `<b class="${n <= st ? 'on' : ''}">${icon('star')}</b>`).join('')}</span>
             </button>`;
           }).join('')}
-        </div>
+        </div>`).join('')}
       </div></div>`;
     ui.querySelectorAll('.bb-lv').forEach(b => b.addEventListener('click', () => {
       sound.pop();
