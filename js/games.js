@@ -8,6 +8,14 @@ export const AGES = [
 // To add a game: make a folder in /games with a game.js, then add it here.
 export const GAMES = [
   {
+    id: 'maths-puzzles',
+    age: 'big',
+    name: 'Maths Puzzles',
+    icon: '🔢',
+    color: '#f48fb1',
+    load: () => import('../games/maths-puzzles/game.js'),
+  },
+  {
     id: 'bridge-builder',
     age: 'big',
     name: 'Bridge Builder',

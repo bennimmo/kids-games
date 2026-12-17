@@ -1,0 +1,93 @@
+/* Maths Puzzles */
+.mp {
+  position: absolute; inset: 0; overflow: hidden; color: #f5f6ff;
+  background: radial-gradient(120% 90% at 50% 20%, #2b2f6b 0%, #171a3d 55%, #0e1029 100%);
+  user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent;
+}
+.mp-fx { position: absolute; inset: 0; pointer-events: none; z-index: 30; }
+.mp-top {
+  position: absolute; top: 14px; right: 14px; left: 92px; z-index: 10;
+  display: flex; justify-content: flex-end; align-items: center; gap: 10px;
+}
+.mp-top .ui-chip { font-size: 16px; }
+.mp-prompt {
+  position: absolute; left: 0; right: 0; bottom: 16px; z-index: 10; text-align: center;
+  font-size: 18px; font-weight: 800; color: var(--ui-dim); pointer-events: none;
+  transition: color .2s;
+}
+.mp-prompt.hot { color: #ffd36e; }
+.mp-board { position: absolute; inset: 72px 8px 50px; }
+.mp-board svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; touch-action: manipulation; }
+
+/* pentagons */
+.mp-pent .shape { fill: color-mix(in srgb, var(--c) 16%, #1b1e45); stroke: var(--c); stroke-width: 3; stroke-linejoin: round; transition: fill .4s, filter .4s; }
+.mp-pent.locked .shape { fill: rgba(255,255,255,.03); stroke: rgba(255,255,255,.18); stroke-dasharray: 8 8; }
+.mp-pent.solved .shape { fill: color-mix(in srgb, var(--c) 72%, #1b1e45); filter: drop-shadow(0 0 14px var(--c)); }
+.mp-pent .guide { stroke: var(--c); stroke-width: 3; stroke-dasharray: 2 7; stroke-linecap: round; opacity: 0; transition: opacity .2s; }
+.mp-pent .guide.on { opacity: .9; }
+
+.mp-num { cursor: pointer; }
+.mp-num circle { fill: rgba(255,255,255,.08); stroke: rgba(255,255,255,.28); stroke-width: 2; transition: fill .15s, stroke .15s; }
+.mp-num text { fill: #fff; font-weight: 900; text-anchor: middle; dominant-baseline: central; pointer-events: none; }
+.mp-num .hit { fill: transparent; stroke: none; }
+.mp-num:hover circle.b { stroke: #fff; }
+.mp-num.sel circle.b { fill: #fff; stroke: var(--c); stroke-width: 4; }
+.mp-num.sel text { fill: #15172e; }
+.mp-num.hidden text { fill: rgba(255,255,255,.35); }
+.mp-num.hidden { cursor: default; }
+.mp-num.used circle.b { fill: #fff; stroke: #fff; }
+.mp-num.used text { fill: #15172e; }
+.mp-pent.solved .mp-num:not(.used):not(.mp-mid) { opacity: .45; }
+
+.mp-mid circle.b { fill: var(--c); stroke: #fff; stroke-width: 3; }
+.mp-mid text { fill: #15172e; }
+.mp-pent.locked .mp-mid circle.b { fill: rgba(255,255,255,.12); stroke: rgba(255,255,255,.3); }
+.mp-pent.locked .mp-mid text { fill: rgba(255,255,255,.6); }
+.mp-mid.ready circle.b { animation: mp-ready 1s ease-in-out infinite; }
+@keyframes mp-ready { 50% { stroke-width: 7; } }
+
+.mp-bounce { animation: mp-bounce .5s cubic-bezier(.3,1.6,.5,1); transform-box: fill-box; transform-origin: center; }
+@keyframes mp-bounce { 0% { transform: scale(1); } 40% { transform: scale(1.35); } 100% { transform: scale(1); } }
+.mp-shake { animation: mp-shake .4s; transform-box: fill-box; transform-origin: center; }
+@keyframes mp-shake { 20%, 60% { transform: translateX(-8px); } 40%, 80% { transform: translateX(8px); } }
+.mp-pop { animation: mp-pop .6s cubic-bezier(.3,1.5,.5,1); transform-box: fill-box; transform-origin: center; }
+@keyframes mp-pop { 0% { transform: scale(1) rotate(0); } 45% { transform: scale(1.12) rotate(8deg); } 100% { transform: scale(1) rotate(0); } }
+.mp-spin { animation: mp-spin 1.1s cubic-bezier(.4,0,.2,1); transform-box: fill-box; transform-origin: center; }
+@keyframes mp-spin { 50% { transform: scale(1.08) rotate(180deg); } 100% { transform: rotate(360deg); } }
+
+.mp-ring { fill: none; stroke: var(--c); stroke-width: 6; animation: mp-ring .8s ease-out forwards; transform-box: fill-box; transform-origin: center; }
+@keyframes mp-ring { from { transform: scale(.6); opacity: 1; } to { transform: scale(2.4); opacity: 0; stroke-width: 1; } }
+.mp-sum { fill: #fff; font-weight: 900; text-anchor: middle; paint-order: stroke; stroke: #15172e; stroke-width: 6px; animation: mp-sum 1.4s ease-out forwards; pointer-events: none; }
+@keyframes mp-sum { 0% { opacity: 0; transform: translateY(10px); } 15% { opacity: 1; transform: translateY(0); } 70% { opacity: 1; } 100% { opacity: 0; transform: translateY(-30px); } }
+
+/* menus */
+.mp-types { width: 100%; display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; }
+.mp-type {
+  display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 18px 14px;
+  border-radius: 20px; border: 1px solid var(--ui-line); background: var(--ui-card); color: var(--ui-text);
+  cursor: pointer; font-size: 20px; font-weight: 900; transition: transform .1s, background .15s;
+}
+.mp-type:hover { background: var(--ui-card-hover); }
+.mp-type:active { transform: scale(.97); }
+.mp-type svg { width: 110px; height: 110px; }
+.mp-type small { font-size: 14px; font-weight: 700; color: var(--ui-dim); }
+.mp-type.soon { opacity: .45; pointer-events: none; }
+.mp-levels { width: 100%; display: grid; grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); gap: 10px; }
+.mp-lv {
+  aspect-ratio: 1; border-radius: 18px; border: 1px solid var(--ui-line); background: var(--ui-card);
+  color: var(--ui-text); font-size: 26px; font-weight: 900; cursor: pointer;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+}
+.mp-lv:active { transform: scale(.95); }
+.mp-lv.next { border: 2px solid var(--accent); background: color-mix(in srgb, var(--accent) 22%, transparent); }
+.mp-lv:disabled { opacity: .3; pointer-events: none; }
+.mp-lv .st { font-size: 13px; letter-spacing: 1px; color: #ffd36e; min-height: 1em; }
+.mp-stars { font-size: 46px; letter-spacing: 6px; color: #ffd36e; }
+.mp-stars .off { color: rgba(255,255,255,.18); }
+.mp-stars span { display: inline-block; animation: mp-star .5s cubic-bezier(.3,1.6,.5,1) both; }
+.mp-stars span:nth-child(2) { animation-delay: .18s; }
+.mp-stars span:nth-child(3) { animation-delay: .36s; }
+@keyframes mp-star { from { transform: scale(0) rotate(-90deg); } }
+.mp-how { display: flex; gap: 14px; align-items: center; text-align: left; font-size: 17px; font-weight: 700; color: var(--ui-dim); }
+.mp-how b { color: var(--ui-text); }
+.mp-how svg { flex: none; width: 120px; height: 120px; }
