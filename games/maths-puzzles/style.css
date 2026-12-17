@@ -93,3 +93,37 @@
 .mp-how svg { flex: none; width: 120px; height: 120px; }
 .mp-out[hidden] { display: none; }
 @media (max-width: 520px) { .mp-prompt { font-size: 15px; padding: 0 10px; } .mp-top { left: 84px; } }
+
+/* number bond modes, rounds, score */
+.mp-modes { width: 100%; display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+.mp-mode {
+  display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 16px 10px;
+  border-radius: 20px; border: 1px solid var(--ui-line); background: var(--ui-card); color: var(--ui-text);
+  cursor: pointer; font-size: 18px; transition: transform .1s, background .15s;
+}
+.mp-mode:hover { background: var(--ui-card-hover); }
+.mp-mode:active { transform: scale(.97); }
+.mp-mode .big {
+  width: 76px; height: 76px; display: grid; place-items: center; margin-bottom: 6px;
+  font-size: 34px; font-weight: 900; color: #15172e; background: var(--m);
+  clip-path: polygon(50% 0, 100% 38%, 82% 100%, 18% 100%, 0 38%);
+}
+.mp-mode small { font-size: 14px; font-weight: 800; color: #ffd36e; }
+.mp-time { min-width: 64px; justify-content: center; font-variant-numeric: tabular-nums; }
+.mp-banner {
+  position: absolute; inset: 0; z-index: 25; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  font-size: clamp(54px, 12vw, 96px); font-weight: 900; line-height: 1; color: #fff; pointer-events: none;
+  background: radial-gradient(closest-side, rgba(14,16,41,.85), rgba(14,16,41,0));
+  animation: mp-banner 1.1s ease forwards;
+}
+.mp-banner small { font-size: 18px; letter-spacing: .14em; text-transform: uppercase; color: var(--ui-dim); margin-bottom: 8px; }
+.mp-banner span { font-size: 22px; color: var(--ui-dim); margin-top: 6px; }
+@keyframes mp-banner { 0% { opacity: 0; transform: scale(.8); } 20%, 75% { opacity: 1; transform: scale(1); } 100% { opacity: 0; transform: scale(1.1); } }
+.mp-score { font-size: 72px; font-weight: 900; line-height: 1; color: #ffd36e; animation: mp-star .6s cubic-bezier(.3,1.6,.5,1) both; }
+.mp-break { display: grid; grid-template-columns: 1fr auto; gap: 6px 18px; width: min(320px, 100%); font-size: 16px; font-weight: 700; text-align: left; color: var(--ui-dim); }
+.mp-break b { text-align: right; color: var(--ui-text); }
+.mp-op circle { fill: var(--c); stroke: #fff; stroke-width: 2; }
+.mp-op text { fill: #15172e; font-size: 24px; font-weight: 900; text-anchor: middle; dominant-baseline: central; }
+.mp-pent.locked .mp-op circle { fill: rgba(255,255,255,.12); stroke: rgba(255,255,255,.3); }
+.mp-pent.locked .mp-op text { fill: rgba(255,255,255,.6); }
+.mp-mode .big.long { font-size: 24px; padding-top: 6px; }

@@ -1,8 +1,11 @@
 // Maths Puzzles – a set of number puzzles (more types to come).
 // Pentagons: each pentagon has a number in the middle and one on every side.
-// Pick the two side numbers that add up to the middle, then tap the middle.
+// Pick the two side numbers that add up to the middle (or, in take-away modes, whose
+// difference is the middle), then tap the middle.
 // Five pentagons sit round a final one; each one solved sends its middle number
-// to a side of the final pentagon. Solve the final one to finish the level.
+// to a side of the final pentagon. Solve the final one to finish the round.
+// Number bonds: every number stays within the mode's limit (10, 20 or tens to 100).
+// A game is 5 rounds against the clock: score = sums right first go + speed bonus.
 import { sound } from '../../js/engine/sound.js';
 import { icon } from '../../js/engine/icons.js';
 
@@ -10,21 +13,24 @@ const SAVE_KEY = 'kg-maths-puzzles';
 const COLOURS = ['#ff8a65', '#ffd54f', '#81c784', '#4fc3f7', '#ba68c8'];
 const INNER_COLOUR = '#f48fb1';
 
-// Outer middle numbers come from lo..hi. near: wrong numbers sit close to the right ones.
-const LEVELS = [
-  { lo: 5, hi: 10 },
-  { lo: 6, hi: 12 },
-  { lo: 8, hi: 15 },
-  { lo: 10, hi: 18, near: true },
-  { lo: 12, hi: 20, near: true },
-  { lo: 14, hi: 25, near: true },
-  { lo: 18, hi: 30, near: true },
-  { lo: 20, hi: 40, near: true },
-  { lo: 25, hi: 50, near: true },
-  { lo: 30, hi: 60, near: true },
-  { lo: 40, hi: 75, near: true },
-  { lo: 50, hi: 99, near: true },
+// Middles of the outer pentagons come from lo..hi; nothing on the board goes over max.
+// scale: tens mode is bonds to 10 times ten. par: seconds for 5 rounds before the speed bonus runs out.
+// op: 'add' (the two make the middle) or 'sub' (bigger take away smaller makes the middle).
+const MODES = [
+  { id: 'b10', op: 'add', label: '+10', name: 'Bonds to 10', short: 'to 10', lo: 3, hi: 9, max: 10, scale: 1, par: 240, colour: '#81c784' },
+  { id: 'b20', op: 'add', label: '+20', name: 'Bonds to 20', short: 'to 20', lo: 4, hi: 18, max: 20, scale: 1, par: 330, near: true, colour: '#4fc3f7' },
+  { id: 't100', op: 'add', label: '+10s', name: 'Tens to 100', short: 'tens', lo: 3, hi: 9, max: 10, scale: 10, par: 270, colour: '#ffd54f' },
+  { id: 's10', op: 'sub', label: '−10', name: 'Take away within 10', short: 'within 10', lo: 1, hi: 8, max: 10, scale: 1, par: 270, colour: '#ff8a65' },
+  { id: 's20', op: 'sub', label: '−20', name: 'Take away within 20', short: 'within 20', lo: 2, hi: 17, max: 20, scale: 1, par: 360, near: true, colour: '#ba68c8' },
 ];
+const OPS = {
+  add: { sign: '+', fits: (a, b, t) => a + b === t, sum: (a, b) => `${a} + ${b}`, val: (a, b) => a + b,
+    ask: 'Pick two numbers that add up to the middle', fin: 'Final puzzle: which two add up?' },
+  sub: { sign: '−', fits: (a, b, t) => Math.abs(a - b) === t, sum: (a, b) => `${Math.max(a, b)} − ${Math.min(a, b)}`, val: (a, b) => Math.abs(a - b),
+    ask: 'Pick two numbers: bigger take away smaller = the middle', fin: 'Final puzzle: which two take away to make it?' },
+};
+const ROUNDS = 5;
+const PTS_FIRST = 100, PTS_LATER = 40, PTS_SPEED = 10; // speed: per second under par
 
 // ---------- numbers ----------
 const rint = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
@@ -33,46 +39,52 @@ function shuffle(a) {
   for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
   return a;
 }
-const pairsMaking = (nums, t) => {
+const pairsMaking = (nums, t, op = 'add') => {
   let n = 0;
-  for (let i = 0; i < nums.length; i++) for (let j = i + 1; j < nums.length; j++) if (nums[i] + nums[j] === t) n++;
+  const fits = OPS[op].fits;
+  for (let i = 0; i < nums.length; i++) for (let j = i + 1; j < nums.length; j++) if (fits(nums[i], nums[j], t)) n++;
   return n;
 };
 
-// Five different side numbers where exactly one pair adds up to t.
-function makeSides(t, lv) {
+// Five different side numbers (1..max) where exactly one pair makes t.
+function makeSides(t, mode) {
+  const max = mode.max, sub = mode.op === 'sub';
   for (let tries = 0; tries < 3000; tries++) {
-    const a = rint(1, t - 1), b = t - a;
+    let a, b;
+    if (sub) { b = rint(1, max - t); a = b + t; } else { a = rint(1, t - 1); b = t - a; }
     if (a === b) continue;
     const set = [a, b];
-    const maxD = t + Math.max(3, Math.round(t * 0.3));
     let guard = 0;
     while (set.length < 5 && guard++ < 80) {
       let d;
-      if (lv.near && Math.random() < 0.6) d = pick([a, b]) + pick(t > 20 ? [-2, -1, 1, 2, 10, -10] : [-2, -1, 1, 2]);
-      else d = Math.random() < 0.8 ? rint(1, t - 1) : rint(t + 1, maxD);
-      if (d < 1 || d === t || set.includes(d)) continue;
+      if (mode.near && Math.random() < 0.5) d = pick([a, b]) + pick([-2, -1, 1, 2]);
+      else if (sub) d = rint(1, max);
+      else d = Math.random() < 0.8 || t >= max ? rint(1, t - 1) : rint(t + 1, max);
+      if (d < 1 || d > max || d === t || set.includes(d)) continue;
       set.push(d);
     }
-    if (set.length === 5 && pairsMaking(set, t) === 1) return shuffle(set);
+    if (set.length === 5 && pairsMaking(set, t, mode.op) === 1) return shuffle(set);
   }
-  // never really needed: a safe fallback
-  const a = Math.max(1, Math.floor(t / 2) - 1);
-  return shuffle([a, t - a, t + 1, t + 2, t + 3]);
+  return null;
 }
 
-// Five different outer middles, and a final target made by exactly one pair of them.
-function makeLevel(lv) {
+// One board: five different outer middles, and a final target (<= max) made by exactly one pair of them.
+// Tens mode is made as bonds to 10, then everything is times ten.
+function makeBoard(mode) {
   for (;;) {
     const s = new Set();
-    while (s.size < 5) s.add(rint(lv.lo, lv.hi));
+    while (s.size < 5) s.add(rint(mode.lo, mode.hi));
     const mids = shuffle([...s]);
     const ok = [];
     for (let i = 0; i < 5; i++) for (let j = i + 1; j < 5; j++) {
-      const t = mids[i] + mids[j];
-      if (pairsMaking(mids, t) === 1) ok.push(t);
+      const t = OPS[mode.op].val(mids[i], mids[j]);
+      if (t >= 1 && t <= mode.max && pairsMaking(mids, t, mode.op) === 1) ok.push(t);
     }
-    if (ok.length) return { mids, final: pick(ok) };
+    if (!ok.length) continue;
+    const sides = mids.map(m => makeSides(m, mode));
+    if (sides.includes(null)) continue;
+    const x = v => v * mode.scale;
+    return { mids: mids.map(x), final: x(pick(ok)), sides: sides.map(a => a.map(x)) };
   }
 }
 
@@ -91,8 +103,8 @@ function pentShape(cx, cy, r, normals) {
 }
 
 function load() {
-  try { return Object.assign({ stars: {}, how: false }, JSON.parse(localStorage.getItem(SAVE_KEY)) || {}); }
-  catch (e) { return { stars: {}, how: false }; }
+  try { return Object.assign({ best: {}, how: false }, JSON.parse(localStorage.getItem(SAVE_KEY)) || {}); }
+  catch (e) { return { best: {}, how: false }; }
 }
 
 // A small flower of pentagons for menus (no numbers).
@@ -124,9 +136,9 @@ export function mount(stage) {
 
   let save = load();
   const store = () => { try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch (e) { /* private mode */ } };
-  let timers = [];
+  let timers = [], clock = 0;
   const later = (ms, fn) => { const t = setTimeout(fn, ms); timers.push(t); return t; };
-  const clearTimers = () => { timers.forEach(clearTimeout); timers = []; };
+  const clearTimers = () => { timers.forEach(clearTimeout); timers = []; clearInterval(clock); clock = 0; };
 
   // ---------- sounds ----------
   const sfx = {
@@ -196,35 +208,36 @@ export function mount(stage) {
       <div class="ui-kicker">Maths Puzzles</div>
       <h2 class="ui-title">Pick a puzzle</h2>
       <div class="mp-types">
-        <button class="mp-type" data-t="pent">${flowerArt()}Pentagons<small>Find the two that add up</small></button>
+        <button class="mp-type" data-t="pent">${flowerArt()}Pentagons<small>Find the two that make the middle</small></button>
         <button class="mp-type soon">${flowerArt().replace(/fill="#[0-9a-f]{6}"/g, 'fill="#555a7a"')}More soon<small>New puzzles on the way</small></button>
       </div>`);
-    o.querySelector('[data-t="pent"]').addEventListener('click', () => { sound.pop(); showLevels(); });
+    o.querySelector('[data-t="pent"]').addEventListener('click', () => { sound.pop(); showModes(); });
   }
 
-  function starText(n) { return n ? '★'.repeat(n) + '☆'.repeat(3 - n) : ''; }
+  const fmt = sec => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`;
 
-  function showLevels() {
+  function showModes() {
     clearTimers();
+    G = null;
     root.innerHTML = '';
-    const done = Object.keys(save.stars).map(Number);
-    const open = Math.min(LEVELS.length, (done.length ? Math.max(...done) : 0) + 1);
     const o = overlay(`
       <div class="ui-kicker">Pentagons</div>
-      <h2 class="ui-title">Choose a level</h2>
-      <div class="mp-levels">
-        ${LEVELS.map((_, i) => {
-          const n = i + 1, s = save.stars[n] || 0;
-          return `<button class="mp-lv${n === open && !s ? ' next' : ''}" data-l="${n}" ${n > open ? 'disabled' : ''}>${n}<span class="st">${starText(s)}</span></button>`;
-        }).join('')}
+      <h2 class="ui-title">Number bonds</h2>
+      <p class="ui-sub">${ROUNDS} rounds against the clock. Beat your best score!</p>
+      <div class="mp-modes">
+        ${MODES.map(m => `<button class="mp-mode" data-m="${m.id}" style="--m:${m.colour}">
+          <span class="big${m.label.length > 3 ? ' long' : ''}">${m.label}</span>
+          <b>${m.name}</b>
+          <small>${save.best[m.id] ? `Best ${save.best[m.id]}` : 'No score yet'}</small>
+        </button>`).join('')}
       </div>
       <div class="ui-row" style="width:100%;justify-content:space-between">
         <button class="ui-btn ghost back">${icon('back')} Puzzles</button>
         <button class="ui-btn ghost how">How to play</button>
       </div>`);
-    o.querySelectorAll('.mp-lv').forEach(b => b.addEventListener('click', () => { sound.pop(); play(+b.dataset.l); }));
+    o.querySelectorAll('.mp-mode').forEach(b => b.addEventListener('click', () => { sound.pop(); startGame(MODES.find(m => m.id === b.dataset.m)); }));
     o.querySelector('.back').addEventListener('click', () => { sound.pop(); showHub(); });
-    o.querySelector('.how').addEventListener('click', () => { sound.pop(); howTo(showLevels); });
+    o.querySelector('.how').addEventListener('click', () => { sound.pop(); howTo(showModes); });
   }
 
   function howTo(then) {
@@ -242,26 +255,42 @@ export function mount(stage) {
       <div class="ui-kicker">How to play</div>
       <div class="mp-how">${ex}<div>
         <p>Find the <b>two side numbers</b> that add up to the <b>middle</b>.</p>
+        <p><b>Take away</b> modes: the bigger one take away the smaller one makes the middle.</p>
         <p>Tap them, then <b>tap the middle</b>.</p>
-        <p>Solve all five, then the <b>big one in the centre</b>.</p></div></div>
+        <p>Solve all five, then the <b>big one in the centre</b>.</p>
+        <p>${ROUNDS} rounds. <b>Right first go</b> and <b>fast</b> = big score.</p></div></div>
       <button class="ui-btn primary big go-on">Got it</button>`);
     o.querySelector('.go-on').addEventListener('click', () => {
       sound.pop(); save.how = true; store(); o.remove(); then();
     });
   }
 
-  // ---------- a level ----------
-  let L = null; // the level being played
+  // ---------- a game: 5 rounds against the clock ----------
+  let G = null; // the game: mode, round, scores, clock
+  let L = null; // the board being played
 
-  function play(n) {
+  function startGame(mode) {
     clearTimers();
-    if (!save.how) { root.innerHTML = ''; howTo(() => play(n)); return; }
-    const lv = LEVELS[n - 1];
-    const { mids, final } = makeLevel(lv);
+    if (!save.how) { root.innerHTML = ''; howTo(() => startGame(mode)); return; }
+    G = { mode, round: 0, first: 0, later: 0, mistakes: 0, time: 0, t0: 0 };
+    nextRound();
+  }
+  const now = () => G.time + (G.t0 ? (performance.now() - G.t0) / 1000 : 0);
+  function runClock(on) {
+    if (on && !G.t0) G.t0 = performance.now();
+    if (!on && G.t0) { G.time += (performance.now() - G.t0) / 1000; G.t0 = 0; }
+  }
+  function showClock() { const el = $('.mp-time'); if (el && G) el.textContent = fmt(now()); }
+
+  function nextRound() {
+    clearTimers();
+    G.round++;
+    const mode = G.mode;
+    const { mids, final, sides } = makeBoard(mode);
     const pents = DIRS.map((d, k) => {
       const [cx, cy] = at(0, 0, DIST, d);
       return {
-        k, cx, cy, r: R_OUT, colour: COLOURS[k], target: mids[k], nums: makeSides(mids[k], lv),
+        k, cx, cy, r: R_OUT, colour: COLOURS[k], target: mids[k], nums: sides[k],
         normals: [0, 1, 2, 3, 4].map(i => d + 180 + 72 * i), solved: false,
       };
     });
@@ -269,29 +298,60 @@ export function mount(stage) {
       k: 5, cx: 0, cy: 0, r: R_IN, colour: INNER_COLOUR, target: final, nums: mids.slice(),
       normals: DIRS.slice(), solved: false, inner: true, shown: [false, false, false, false, false],
     });
-    for (const p of pents) p.pos = p.normals.map(nrm => at(p.cx, p.cy, p.r * Math.cos(Math.PI / 5) * 0.67, nrm));
-    L = { n, pents, sel: null, picks: [], mistakes: 0, left: 5, busy: false, zoom: null, box: VIEW.split(' ').map(Number) };
+    for (const p of pents) { p.pos = p.normals.map(nrm => at(p.cx, p.cy, p.r * Math.cos(Math.PI / 5) * 0.67, nrm)); p.missed = false; }
+    L = { pents, sel: null, picks: [], left: 5, busy: true, zoom: null, box: VIEW.split(' ').map(Number) };
 
     root.innerHTML = `
       <div class="mp-top">
         <button class="ui-hud-btn mp-out" aria-label="See all" hidden>${icon('back')}</button>
-        <span class="ui-chip">Level ${n}</span>
-        <button class="ui-hud-btn levels" aria-label="Levels">${icon('menu')}</button>
+        <span class="ui-chip">Round ${G.round}/${ROUNDS}</span>
+        <span class="ui-chip mp-time">${fmt(now())}</span>
+        <button class="ui-hud-btn pause" aria-label="Pause">${icon('pause')}</button>
       </div>
       <div class="mp-board"><svg viewBox="${VIEW}" preserveAspectRatio="xMidYMid meet">${pents.map(pentSVG).join('')}<g class="mp-float"></g></svg></div>
-      <div class="mp-prompt">Pick two numbers that add up to the middle</div>`;
+      <div class="mp-prompt">${OPS[mode.op].ask}</div>
+      <div class="mp-banner"><small>${mode.name}</small>Round ${G.round}<span>of ${ROUNDS}</span></div>`;
     root.appendChild(fx);
     sizeFx();
-    root.querySelector('.levels').addEventListener('click', () => { sound.pop(); showLevels(); });
+    root.querySelector('.pause').addEventListener('click', () => { sound.pop(); pause(); });
     root.querySelector('.mp-out').addEventListener('click', () => { sound.pop(); zoomTo(null); });
-    if (small()) say('Tap a pentagon to start');
     const svg = root.querySelector('.mp-board svg');
     svg.addEventListener('pointerdown', onTap);
+    sfx.unlock();
+    later(1100, () => {
+      $('.mp-banner')?.remove();
+      L.busy = false;
+      if (!$('.ui-overlay')) runClock(true);
+      clock = setInterval(showClock, 250);
+      if (small()) say('Tap a pentagon to start');
+    });
+  }
+
+  function pause() {
+    if (!G || $('.ui-overlay')) return;
+    runClock(false);
+    const o = overlay(`
+      <h2 class="ui-title">Paused</h2>
+      <p class="ui-sub">${G.mode.name} · Round ${G.round}/${ROUNDS} · ${fmt(now())}</p>
+      <div class="ui-row">
+        <button class="ui-btn ghost quit">${icon('leave')} Quit</button>
+        <button class="ui-btn restart">${icon('retry')} Restart</button>
+        <button class="ui-btn primary big resume">${icon('play')} Resume</button>
+      </div>`);
+    o.querySelector('.resume').addEventListener('click', () => { sound.pop(); o.remove(); if (!L.busy) runClock(true); });
+    o.querySelector('.restart').addEventListener('click', () => { sound.pop(); startGame(G.mode); });
+    o.querySelector('.quit').addEventListener('click', () => { sound.pop(); showModes(); });
   }
 
   function fontFor(v, big) {
     const s = String(v).length;
     return big ? (s > 2 ? 26 : 32) : (s > 2 ? 20 : 25);
+  }
+
+  // A little + or − in the outer corner, so it's clear what to do with the two numbers.
+  function opBadge(p) {
+    const [x, y] = at(p.cx, p.cy, p.r * 0.76, p.inner ? 90 : p.normals[0] + 180);
+    return `<g class="mp-op"><circle cx="${x}" cy="${y}" r="14"/><text x="${x}" y="${y}">${OPS[G.mode.op].sign}</text></g>`;
   }
 
   function pentSVG(p) {
@@ -310,6 +370,7 @@ export function mount(stage) {
     return `<g class="mp-pent${p.inner ? ' locked' : ''}" data-pent="${p.k}" style="--c:${p.colour}"><g class="a">
       <polygon class="shape" points="${pentShape(p.cx, p.cy, p.r, p.normals)}"/>
       ${sides}
+      ${opBadge(p)}
       <g class="mp-num mp-mid" data-p="${p.k}" data-i="m">
         <circle class="hit" cx="${p.cx}" cy="${p.cy}" r="${midR + 8}"/>
         <g class="a"><circle class="b" cx="${p.cx}" cy="${p.cy}" r="${midR}"/>
@@ -378,7 +439,7 @@ export function mount(stage) {
     const out = $('.mp-out');
     if (out) out.hidden = k === null;
     if (k === null) say(L.left ? 'Tap a pentagon' : 'Now the big one in the centre!', !L.left);
-    else { const p = L.pents[k]; say(p.inner ? 'Final puzzle: which two add up?' : 'Pick two numbers that add up to the middle'); }
+    else { const p = L.pents[k]; say(p.inner ? OPS[G.mode.op].fin : OPS[G.mode.op].ask); }
     const from = L.box.slice(), to = boxFor(k), t0 = performance.now(), dur = 420;
     const svg = $('.mp-board svg');
     const step = now => {
@@ -436,7 +497,7 @@ export function mount(stage) {
     }
     showSel();
     if (L.picks.length === 2) say('Now tap the middle number', true);
-    else say(p.inner ? 'Final puzzle: which two add up?' : 'Pick two numbers that add up to the middle');
+    else say(p.inner ? OPS[G.mode.op].fin : OPS[G.mode.op].ask);
   }
 
   function tapMiddle(k) {
@@ -447,15 +508,17 @@ export function mount(stage) {
       return;
     }
     const [a, b] = L.picks.map(i => p.nums[i]);
-    if (a + b === p.target) right(k, a, b);
+    if (OPS[G.mode.op].fits(a, b, p.target)) right(k, a, b);
     else wrong(k, a, b);
   }
 
   function wrong(k, a, b) {
-    L.mistakes++;
+    G.mistakes++;
+    L.pents[k].missed = true;
     sfx.wrong();
     anim(pentEl(k).firstElementChild, 'mp-shake');
-    say(`${a} + ${b} = ${a + b}. Not ${L.pents[k].target}, try again!`, true);
+    const op = OPS[G.mode.op];
+    say(`${op.sum(a, b)} = ${op.val(a, b)}. Not ${L.pents[k].target}, try again!`, true);
     L.busy = true;
     later(450, () => { L.busy = false; clearSel(); });
   }
@@ -463,6 +526,8 @@ export function mount(stage) {
   function right(k, a, b) {
     const p = L.pents[k];
     p.solved = true;
+    if (p.missed) G.later++; else G.first++;
+    if (p.inner) runClock(false);
     const picks = L.picks.slice();
     numEl(k, 'm').classList.remove('ready');
     root.querySelectorAll(`.mp-num.sel[data-p="${k}"]`).forEach(e => e.classList.remove('sel'));
@@ -480,7 +545,7 @@ export function mount(stage) {
     const t = document.createElementNS('http://www.w3.org/2000/svg', 'text');
     t.setAttribute('class', 'mp-sum'); t.setAttribute('x', p.cx); t.setAttribute('y', p.cy - p.r * 0.2);
     t.setAttribute('font-size', p.inner ? 44 : 34);
-    t.textContent = `${a} + ${b} = ${p.target}`;
+    t.textContent = `${OPS[G.mode.op].sum(a, b)} = ${p.target}`;
     float.appendChild(t);
     later(1500, () => { ring.remove(); t.remove(); });
     const [sx, sy] = toScreen(p.cx, p.cy);
@@ -496,7 +561,8 @@ export function mount(stage) {
         const [qx, qy] = toScreen(q.cx, q.cy);
         burst(qx, qy, q.colour, 26);
       }));
-      later(z + 1700, won);
+      L.busy = true;
+      later(z + 1700, G.round < ROUNDS ? nextRound : won);
       return;
     }
     sfx.right();
@@ -546,7 +612,7 @@ export function mount(stage) {
           pentEl(5).classList.remove('locked');
           anim(pentEl(5).firstElementChild, 'mp-pop');
           sfx.unlock();
-          say(small() ? 'Final puzzle! Tap the centre pentagon' : 'Final puzzle: which two add up?', true);
+          say(small() ? 'Final puzzle! Tap the centre pentagon' : OPS[G.mode.op].fin, true);
         });
       }
     };
@@ -554,30 +620,42 @@ export function mount(stage) {
   }
 
   function won() {
-    const n = L.n;
-    const stars = L.mistakes === 0 ? 3 : L.mistakes <= 2 ? 2 : 1;
-    save.stars[n] = Math.max(save.stars[n] || 0, stars);
-    store();
+    clearTimers();
+    const m = G.mode, secs = Math.round(G.time);
+    const base = G.first * PTS_FIRST + G.later * PTS_LATER;
+    const speed = Math.max(0, m.par - secs) * PTS_SPEED;
+    const score = base + speed;
+    const old = save.best[m.id] || 0;
+    const best = score > old;
+    if (best) { save.best[m.id] = score; store(); }
     sound.win();
-    const last = n >= LEVELS.length;
+    if (best) later(300, () => { const r = root.getBoundingClientRect(); burst(r.width / 2, r.height * 0.3, '#ffd36e', 90, 1.6); sfx.final(); });
     const o = overlay(`
-      <div class="ui-kicker">Level ${n}</div>
-      <h2 class="ui-title">${['Solved!', 'Well done!', 'Brilliant!'][stars - 1]}</h2>
-      <div class="mp-stars">${[0, 1, 2].map(i => `<span class="${i < stars ? '' : 'off'}">★</span>`).join('')}</div>
-      <p class="ui-sub">${L.mistakes ? `${L.mistakes} wrong ${L.mistakes === 1 ? 'try' : 'tries'}` : 'No mistakes!'}</p>
+      <div class="ui-kicker">${m.name}</div>
+      <h2 class="ui-title">${best ? 'New best!' : 'All done!'}</h2>
+      <div class="mp-score">${score}</div>
+      <div class="mp-break">
+        <span>Right first go</span><b>${G.first} × ${PTS_FIRST}</b>
+        ${G.later ? `<span>Right after a try</span><b>${G.later} × ${PTS_LATER}</b>` : ''}
+        <span>Time ${fmt(secs)}</span><b>${speed ? `+${speed} speed` : 'no speed bonus'}</b>
+        <span>Mistakes</span><b>${G.mistakes || 'none!'}</b>
+      </div>
+      <p class="ui-sub">${best ? (old ? `Old best: ${old}` : 'Your first score!') : `Best: ${old}`}</p>
       <div class="ui-row">
-        <button class="ui-btn ghost lv">${icon('menu')} Levels</button>
-        <button class="ui-btn again">${icon('retry')} Again</button>
-        <button class="ui-btn primary big next">${last ? 'Play more' : 'Next'} ${icon('next')}</button>
+        <button class="ui-btn ghost modes">${icon('back')} Modes</button>
+        <button class="ui-btn primary big again">${icon('retry')} Play again</button>
       </div>`);
-    o.querySelector('.lv').addEventListener('click', () => { sound.pop(); showLevels(); });
-    o.querySelector('.again').addEventListener('click', () => { sound.pop(); play(n); });
-    o.querySelector('.next').addEventListener('click', () => { sound.pop(); play(last ? n : n + 1); });
+    o.querySelector('.modes').addEventListener('click', () => { sound.pop(); showModes(); });
+    o.querySelector('.again').addEventListener('click', () => { sound.pop(); startGame(m); });
   }
+
+  const onHide = () => { if (document.hidden && G && G.t0) pause(); };
+  document.addEventListener('visibilitychange', onHide);
 
   showHub();
 
   return () => {
+    document.removeEventListener('visibilitychange', onHide);
     clearTimers();
     cancelAnimationFrame(raf);
     ro.disconnect();
@@ -587,4 +665,4 @@ export function mount(stage) {
 }
 
 // for tests
-export const _test = { makeSides, makeLevel, pairsMaking, LEVELS };
+export const _test = { makeSides, makeBoard, pairsMaking, MODES };
