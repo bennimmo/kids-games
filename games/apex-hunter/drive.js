@@ -90,18 +90,19 @@ export function createDrive(host, t, win, lines, opts = {}) {
   const keep = o => { disposables.push(o); return o; };
 
   // ribbon between two offset functions
-  function ribbon(a, b, uA, uB, h, mat, vRep = 1, hB = null, uS = 1) {
+  function ribbon(a, b, uA, uB, h, mat, vRep = 1, hB = null, uS = 1, sub = 1) {
     const pos = [], uv = [], idx = [];
-    let dist = 0, prev = null;
-    for (let i = a; i <= b; i++) {
+    let dist = 0, prev = null, c = 0;
+    for (let j = 0; j <= (b - a) * sub; j++) {
+      const i = a + j / sub;
       const A = at(t, i, uA(i)), B = at(t, i, uB(i));
       if (prev) dist += Math.hypot(A.x - prev.x, A.y - prev.y);
       prev = A;
       const zz = zAt(i);
       pos.push(A.x, h + zz, -A.y, B.x, (hB == null ? h : hB) + zz, -B.y);
       uv.push(0, dist / vRep, uS, dist / vRep);
-      const q = (i - a) * 2;
-      if (i > a) idx.push(q - 2, q - 1, q, q - 1, q + 1, q);
+      const q = c * 2; c++;
+      if (q) idx.push(q - 2, q - 1, q, q - 1, q + 1, q);
     }
     const geo = keep(new THREE.BufferGeometry());
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
@@ -224,7 +225,11 @@ export function createDrive(host, t, win, lines, opts = {}) {
   const lineGroup = new THREE.Group(); scene.add(lineGroup);
   const paint = (L, col) => {
     const m2 = keep(new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.85, depthWrite: false }));
-    const mesh = ribbon(L.i0, L.i0 + L.u.length - 1, i => L.u[i - L.i0] + 0.22, i => L.u[i - L.i0] - 0.22, 0.02, m2, 10);
+    // finer than the track points, following a smooth curve, so the paint has no corners
+    const g = j => L.u[clamp(j, 0, L.u.length - 1)];
+    const uf = i => { const k = i - L.i0, a = Math.floor(k), f = k - a;
+      return g(a) + 0.5 * f * (g(a + 1) - g(a - 1) + f * (2 * g(a - 1) - 5 * g(a) + 4 * g(a + 1) - g(a + 2) + f * (3 * (g(a) - g(a + 1)) + g(a + 2) - g(a - 1)))); };
+    const mesh = ribbon(L.i0, L.i0 + L.u.length - 1, i => uf(i) + 0.22, i => uf(i) - 0.22, 0.02, m2, 10, null, 1, kart ? 2 : 4);
     scene.remove(mesh); lineGroup.add(mesh);
   };
 
@@ -301,6 +306,7 @@ export function createDrive(host, t, win, lines, opts = {}) {
     const L = fullLine(t, win, lines[key]);
     const lp = lapProfile(t), d = runLine(t, L.i0, L.u, t.car, { v0: lp.v[wrap(L.i0, n)] });
     runs[key] = { ...L, ...d, key };
+    camPath(runs[key]);
   }
   // braking boards: before the first big slow-down on the best line
   if (!kart && runs.best) {
@@ -375,6 +381,26 @@ export function createDrive(host, t, win, lines, opts = {}) {
   }
   const ro = new ResizeObserver(size); ro.observe(root); size();
 
+  // A smoothed copy of the line for the camera, so the view glides instead of
+  // turning a little at every point of the line (5 m apart for F1, 1.5 m for karts).
+  function camPath(r) {
+    const m = r.X.length;
+    r.CX = smoothArr(r.X, Math.max(1, 4 / t.step)); r.CY = smoothArr(r.Y, Math.max(1, 4 / t.step));
+    const z = new Float64Array(m); for (let k = 0; k < m; k++) z[k] = zAt(r.i0 + k);
+    r.CZ = smoothArr(z, Math.max(1.5, 12 / t.step));
+    r.D = new Float64Array(m);
+    for (let k = 1; k < m; k++) r.D[k] = r.D[k - 1] + Math.hypot(r.CX[k] - r.CX[k - 1], r.CY[k] - r.CY[k - 1]);
+  }
+  // point on the camera path at distance d (metres from the start)
+  function camAt(r, d) {
+    const D = r.D; let lo = 0, hi = D.length - 1;
+    if (d >= D[hi]) { const a = hi - 1, e = (d - D[hi]) / (D[hi] - D[a] || 1); return { x: r.CX[hi] + (r.CX[hi] - r.CX[a]) * e, y: r.CY[hi] + (r.CY[hi] - r.CY[a]) * e, z: r.CZ[hi] }; }
+    while (hi - lo > 1) { const m2 = (lo + hi) >> 1; if (D[m2] <= d) lo = m2; else hi = m2; }
+    const f = (d - D[lo]) / (D[hi] - D[lo] || 1);
+    return { x: lerp(r.CX[lo], r.CX[hi], f), y: lerp(r.CY[lo], r.CY[hi], f), z: lerp(r.CZ[lo], r.CZ[hi], f) };
+  }
+  let look = null;
+
   function sample(r, tm) {
     const T = r.T;
     let lo = 0, hi = T.length - 1;
@@ -385,7 +411,7 @@ export function createDrive(host, t, win, lines, opts = {}) {
   function pos(r, k, f) { const a = Math.min(k + 1, r.X.length - 1); return { x: lerp(r.X[k], r.X[a], f), y: lerp(r.Y[k], r.Y[a], f) }; }
 
   function play(key) {
-    run = runs[key]; time = 0; done = false; shownMarks = new Set(); banner = null;
+    run = runs[key]; time = 0; look = null; done = false; shownMarks = new Set(); banner = null;
     stopSound(); startSound();
     lastT = performance.now();
     if (!raf) raf = requestAnimationFrame(frame);
@@ -397,24 +423,24 @@ export function createDrive(host, t, win, lines, opts = {}) {
     if (run && !done) {
       time += dt * slow;
       const { k, f } = sample(run, time);
-      const P = pos(run, k, f);
       const v = lerp(run.v[k], run.v[Math.min(k + 1, run.v.length - 1)], f);
-      // look ahead along the line
-      const la = Math.max(3, v * 0.28) + 2;
-      let kk = k, d = 0;
-      while (kk < run.X.length - 2 && d < la) { d += run.ds[kk]; kk++; }
-      const A = pos(run, kk, 0);
-      const kap = run.K[k] || 0;
+      // camera on the smoothed path; look ahead a set distance, sliding smoothly
+      const dP = lerp(run.D[k], run.D[Math.min(k + 1, run.D.length - 1)], f);
+      const P = camAt(run, dP), At = camAt(run, dP + Math.max(4, v * 0.3) + 3);
+      const ease = 1 - Math.exp(-dt * 10);
+      look = look ? { x: lerp(look.x, At.x, ease), y: lerp(look.y, At.y, ease), z: lerp(look.z, At.z, ease) } : At;
+      const A = look;
+      const kap = lerp(run.K[k] || 0, run.K[Math.min(k + 1, run.K.length - 1)] || 0, f);
       S.lat = lerp(S.lat, v * v * kap, 0.15);
       const accel = (run.v[Math.min(k + 1, run.v.length - 1)] - run.v[k]) / Math.max(1e-3, run.T[Math.min(k + 1, run.T.length - 1)] - run.T[k]);
       S.thr = lerp(S.thr, accel > 0.5 ? 1 : accel > -0.5 ? 0.4 : 0, 0.25);
       S.brk = lerp(S.brk, accel < -2 ? clamp(-accel / carLimits(car, v).brk, 0, 1) : 0, 0.3);
       S.speed = v; S.gear = gearOf(v);
       S.steer = lerp(S.steer, clamp(Math.atan(car.wheelbase * kap) * car.steerRatio, -2.6, 2.6), 0.25);
-      const shake = (v / car.vTop) * (kart ? 0.02 : 0.012);
-      const zc = zAt(run.i0 + k + f), za = zAt(run.i0 + kk);
-      cam.position.set(P.x + (Math.random() - 0.5) * shake, zc + car.eye + (Math.random() - 0.5) * shake, -P.y);
-      cam.lookAt(A.x, za + car.eye * 0.82 - S.brk * 0.15, -A.y);
+      // gentle buzz from the road, not random jitter every frame
+      const shake = (v / car.vTop) * (kart ? 0.012 : 0.008), ph = time * (kart ? 23 : 17);
+      cam.position.set(P.x + Math.sin(ph * 1.3) * Math.sin(ph * 0.37) * shake, P.z + car.eye + Math.sin(ph) * Math.sin(ph * 0.61) * shake, -P.y);
+      cam.lookAt(A.x, A.z + car.eye * 0.82 - S.brk * 0.15, -A.y);
       cam.rotateZ(clamp(-S.lat / 9.81 * 0.02, -0.08, 0.08));
       // teaching marks
       if (opts.marks) {
