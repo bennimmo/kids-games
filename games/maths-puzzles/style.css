@@ -91,3 +91,5 @@
 .mp-how { display: flex; gap: 14px; align-items: center; text-align: left; font-size: 17px; font-weight: 700; color: var(--ui-dim); }
 .mp-how b { color: var(--ui-text); }
 .mp-how svg { flex: none; width: 120px; height: 120px; }
+.mp-out[hidden] { display: none; }
+@media (max-width: 520px) { .mp-prompt { font-size: 15px; padding: 0 10px; } .mp-top { left: 84px; } }

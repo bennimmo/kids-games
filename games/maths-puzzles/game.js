@@ -269,10 +269,12 @@ export function mount(stage) {
       k: 5, cx: 0, cy: 0, r: R_IN, colour: INNER_COLOUR, target: final, nums: mids.slice(),
       normals: DIRS.slice(), solved: false, inner: true, shown: [false, false, false, false, false],
     });
-    L = { n, pents, sel: null, picks: [], mistakes: 0, left: 5, busy: false };
+    for (const p of pents) p.pos = p.normals.map(nrm => at(p.cx, p.cy, p.r * Math.cos(Math.PI / 5) * 0.67, nrm));
+    L = { n, pents, sel: null, picks: [], mistakes: 0, left: 5, busy: false, zoom: null, box: VIEW.split(' ').map(Number) };
 
     root.innerHTML = `
       <div class="mp-top">
+        <button class="ui-hud-btn mp-out" aria-label="See all" hidden>${icon('back')}</button>
         <span class="ui-chip">Level ${n}</span>
         <button class="ui-hud-btn levels" aria-label="Levels">${icon('menu')}</button>
       </div>
@@ -281,6 +283,8 @@ export function mount(stage) {
     root.appendChild(fx);
     sizeFx();
     root.querySelector('.levels').addEventListener('click', () => { sound.pop(); showLevels(); });
+    root.querySelector('.mp-out').addEventListener('click', () => { sound.pop(); zoomTo(null); });
+    if (small()) say('Tap a pentagon to start');
     const svg = root.querySelector('.mp-board svg');
     svg.addEventListener('pointerdown', onTap);
   }
@@ -356,18 +360,72 @@ export function mount(stage) {
     numEl(k, 'm').classList.toggle('ready', L.picks.length === 2);
   }
 
+  // ---------- phones: zoom into one pentagon so the numbers are big ----------
+  // Small = a number bubble would be under ~50px across when showing the whole board.
+  function small() {
+    const svg = $('.mp-board svg');
+    if (!svg) return false;
+    const sc = Math.min(svg.clientWidth / 650, svg.clientHeight / 604);
+    return 48 * sc < 50;
+  }
+  function boxFor(k) {
+    if (k === null) return VIEW.split(' ').map(Number);
+    const p = L.pents[k], s = p.r * 2.45;
+    return [p.cx - s / 2, p.cy - s / 2, s, s];
+  }
+  function zoomTo(k, done) {
+    L.zoom = k;
+    const out = $('.mp-out');
+    if (out) out.hidden = k === null;
+    if (k === null) say(L.left ? 'Tap a pentagon' : 'Now the big one in the centre!', !L.left);
+    else { const p = L.pents[k]; say(p.inner ? 'Final puzzle: which two add up?' : 'Pick two numbers that add up to the middle'); }
+    const from = L.box.slice(), to = boxFor(k), t0 = performance.now(), dur = 420;
+    const svg = $('.mp-board svg');
+    const step = now => {
+      if (!svg.isConnected) return;
+      const u = Math.min(1, (now - t0) / dur), e = 1 - (1 - u) ** 3;
+      L.box = from.map((v, i) => v + (to[i] - v) * e);
+      svg.setAttribute('viewBox', L.box.map(v => v.toFixed(2)).join(' '));
+      if (u < 1) requestAnimationFrame(step); else if (done) done();
+    };
+    requestAnimationFrame(step);
+  }
+
+  function toBoard(cx, cy) {
+    const svg = $('.mp-board svg');
+    return new DOMPoint(cx, cy).matrixTransform(svg.getScreenCTM().inverse());
+  }
+  // Which pentagon (by distance to its middle) and which number (the closest one) was tapped.
+  // Taps go to the nearest number, so a slightly-off tap still lands on the one meant.
+  function hitTest(e) {
+    const pt = toBoard(e.clientX, e.clientY);
+    let k = null, best = Infinity;
+    for (const p of L.pents) {
+      const d = Math.hypot(pt.x - p.cx, pt.y - p.cy) / p.r;
+      if (d < 0.95 && d < best) { best = d; k = p.k; }
+    }
+    if (k === null) return null;
+    const p = L.pents[k];
+    let i = 'm', bd = Math.hypot(pt.x - p.cx, pt.y - p.cy) - (p.inner ? 36 : 31);
+    p.pos.forEach(([x, y], j) => { const d = Math.hypot(pt.x - x, pt.y - y) - 24; if (d < bd) { bd = d; i = j; } });
+    return { k, i, near: bd < 18 };
+  }
+
   function onTap(e) {
-    const g = e.target.closest('.mp-num');
-    if (!g || !L || L.busy) return;
-    const k = +g.dataset.p, p = L.pents[k];
-    if (p.solved) return;
+    if (!L || L.busy) return;
+    const hit = hitTest(e);
+    if (!hit) { if (L.zoom !== null) { sound.pop(); zoomTo(null); } return; }
+    const k = hit.k, p = L.pents[k];
+    if (p.solved) { if (L.zoom !== null && L.zoom !== k) zoomTo(null); return; }
     if (p.inner && L.left > 0) {
       sfx.wrong(); anim(pentEl(k).firstElementChild, 'mp-shake');
       say('Solve the five outside first', true);
       return;
     }
-    if (g.dataset.i === 'm') return tapMiddle(k);
-    const i = +g.dataset.i;
+    if (L.zoom !== k && small()) { sound.pop(); clearSel(); zoomTo(k); return; }
+    if (!hit.near) return;
+    if (hit.i === 'm') return tapMiddle(k);
+    const i = hit.i;
     if (L.sel !== k) { clearSel(); L.sel = k; }
     const pos = L.picks.indexOf(i);
     if (pos >= 0) { L.picks.splice(pos, 1); sfx.untick(); }
@@ -431,19 +489,24 @@ export function mount(stage) {
       sfx.final();
       say('Brilliant!', true);
       burst(sx, sy, p.colour, 80, 1.5);
-      L.pents.slice(0, 5).forEach((q, i) => later(150 + i * 120, () => {
+      const z = L.zoom !== null ? 700 : 0;
+      if (z) later(600, () => zoomTo(null, () => say('Brilliant!', true)));
+      L.pents.slice(0, 5).forEach((q, i) => later(z + 150 + i * 120, () => {
         anim(pentEl(i).firstElementChild, 'mp-pop');
         const [qx, qy] = toScreen(q.cx, q.cy);
         burst(qx, qy, q.colour, 26);
       }));
-      later(1700, won);
+      later(z + 1700, won);
       return;
     }
     sfx.right();
     burst(sx, sy, p.colour);
     L.left--;
     say(L.left ? ['Yes!', 'Nice one!', 'Spot on!', 'Great adding!'][Math.floor(Math.random() * 4)] : 'Now the big one in the centre!', true);
-    later(550, () => flyToCentre(k));
+    if (L.zoom !== null) {
+      L.busy = true;
+      later(950, () => zoomTo(null, () => { L.busy = false; flyToCentre(k); }));
+    } else later(550, () => flyToCentre(k));
   }
 
   // The solved middle number flies to its side of the final pentagon.
@@ -483,7 +546,7 @@ export function mount(stage) {
           pentEl(5).classList.remove('locked');
           anim(pentEl(5).firstElementChild, 'mp-pop');
           sfx.unlock();
-          say('Final puzzle: which two add up?', true);
+          say(small() ? 'Final puzzle! Tap the centre pentagon' : 'Final puzzle: which two add up?', true);
         });
       }
     };
