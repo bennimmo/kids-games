@@ -14,12 +14,32 @@ export const CARS = {
     res: 5, eye: 0.95, wheelbase: 3.6, steerRatio: 11, gears: true,
   },
   kart: {
-    // Electric kart like a Rotax E10 Mini: 10.5 kW motor, two batteries, 100 km/h gearing, kart + kid ≈ 115 kg.
-    id: 'kart', name: 'E-kart', icon: '⚡', blurb: 'Electric · 10.5 kW · 115 kg with driver',
-    m: 115, P: 10500, Fmax: 600, trac: 0.58, mu: 1.6, muB: 1.1, ClA: 0, CdA: 0.45, crr: 0.02, scrub: 0.05, vTop: 27.8,
+    // Rotax E10 Mini (electric): 48 V motor, 10,000 rpm max, run at 7.5 kW (the FIA-approved power),
+    // 110 km/h on 17/75 gearing. Kart with two batteries ≈ 76 kg + 40 kg driver = 116 kg.
+    // Rear brake only. Grip is set so Shenington's best lap comes out at the real 54.0 s.
+    id: 'kart', name: 'E-kart', icon: '⚡', blurb: 'Rotax E10 Mini · 7.5 kW · 116 kg with driver',
+    m: 116, P: 7500, Fmax: 750, trac: 0.58, mu: 1.41, muB: 0.97, ClA: 0, CdA: 0.45, crr: 0.02, scrub: 0.05, vTop: 30.6,
+    cgH: 0.25, track: 1.0, loadSens: 0.1, kJack: 0.12, axleCx: 15,
     res: 1.5, eye: 0.72, wheelbase: 1.05, steerRatio: 4, gears: false,
   },
 };
+
+// Kart extras (only used when car.cgH is set):
+//  cgH / track: centre-of-mass height and rear track (m) -> weight moves to the outside tyres.
+//  loadSens: a tyre with more weight on it grips a bit less per kg, so weight shift costs grip.
+//  kJack: steering lifts the inside back wheel (caster "jacking"); at curvature kJack it is fully up.
+//  axleCx: how hard the solid back axle fights the turn while the inside back wheel is still down.
+function kartExtras(car, aLat, k, g1) {
+  const x = (aLat * car.cgH) / (g1 * car.track);              // load moved / load on the axle
+  const latF = Math.max(0.6, 1 - car.loadSens * 4 * x * x);   // grip left after weight shift
+  const inner = Math.max(0, 1 - 2 * x - Math.abs(k) / car.kJack); // inside back wheel load (1 = normal, 0 = lifted)
+  let bind = 0, slip = 0;
+  if (inner > 0 && car.axleCx) {
+    slip = (car.track * Math.abs(k)) / 2;                     // each back wheel must slip this much
+    bind = Math.min(car.axleCx * slip, car.mu) * inner * g1 * car.trac / 2; // m/s² per kg of the binding force
+  }
+  return { latF, inner, drag: 2 * bind * slip, under: (bind * car.track) / car.wheelbase };
+}
 
 // What the car can do at speed v on a bend (curvature k) with slope sl (rise/run) and
 // vertical curve kv (+ = dip that squashes the car down, − = crest that makes it light).
@@ -27,13 +47,15 @@ export const CARS = {
 export function carLimits(car, v, k = 0, sl = 0, kv = 0) {
   const cos = 1 / Math.sqrt(1 + sl * sl), sin = sl * cos, v2 = v * v;
   const N = Math.max(0.05 * G, G * cos + v2 * kv) * car.m + 0.5 * RHO * car.ClA * v2;   // newtons on the tyres
-  const lat = (car.mu * N) / car.m;
-  const aLat = v2 * Math.abs(k), r = Math.min(1, aLat / lat), circ = Math.sqrt(1 - r * r);
-  const drag = (0.5 * RHO * car.CdA * v2 + car.crr * N) / car.m + car.scrub * aLat;
-  let fwd = (Math.min(car.Fmax, car.P / Math.max(v, 1), car.trac * car.mu * N) / car.m) * circ - drag - G * sin;
+  const aLat = v2 * Math.abs(k);
+  let lat = (car.mu * N) / car.m, drag = (0.5 * RHO * car.CdA * v2 + car.crr * N) / car.m + car.scrub * aLat, inner = 1;
+  if (car.cgH) { const e = kartExtras(car, aLat, k, N / car.m); lat = lat * e.latF - e.under; drag += e.drag; inner = e.inner; }
+  const r = Math.min(1, aLat / Math.max(lat, 1e-6)), circ = Math.sqrt(1 - r * r);
+  // grip left over after cornering limits only the tyres; the motor's own limit is separate
+  let fwd = Math.min(car.Fmax, car.P / Math.max(v, 1), car.trac * car.mu * N * circ) / car.m - drag - G * sin;
   if (v >= car.vTop) fwd = Math.min(fwd, 0);
   const brk = Math.max(0.5, (car.muB * N / car.m) * circ + drag + G * sin);
-  return { lat, fwd, brk };
+  return { lat, fwd, brk, inner };
 }
 
 // Fastest you can take a bend with curvature k (also on hills).
@@ -41,7 +63,16 @@ export function cornerSpeed(car, k, sl = 0, kv = 0) {
   const cos = 1 / Math.sqrt(1 + sl * sl);
   const den = Math.abs(k) - car.mu * kv - (car.mu * RHO * car.ClA) / (2 * car.m);
   if (den <= 1e-9) return car.vTop;
-  return Math.min(car.vTop, Math.sqrt((car.mu * G * cos) / den));
+  let v = Math.min(car.vTop, Math.sqrt((car.mu * G * cos) / den));
+  if (car.cgH && Math.abs(k) > 1e-6) {
+    // weight shift / axle: grip depends on how hard you corner, so settle it in a few steps
+    for (let it = 0; it < 6; it++) {
+      const v2 = v * v, g1 = Math.max(0.05 * G, G * cos + v2 * kv), e = kartExtras(car, v2 * Math.abs(k), k, g1);
+      const a = Math.max(0.5, car.mu * g1 * e.latF - e.under);
+      v = Math.min(car.vTop, 0.5 * v + 0.5 * Math.sqrt(a / Math.abs(k)));
+    }
+  }
+  return v;
 }
 
 const wrap = (i, n) => ((i % n) + n) % n;
