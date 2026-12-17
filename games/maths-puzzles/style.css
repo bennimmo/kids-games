@@ -127,3 +127,30 @@
 .mp-pent.locked .mp-op circle { fill: rgba(255,255,255,.12); stroke: rgba(255,255,255,.3); }
 .mp-pent.locked .mp-op text { fill: rgba(255,255,255,.6); }
 .mp-mode .big.long { font-size: 24px; padding-top: 6px; }
+
+/* column take away */
+.cs-mini {
+  min-width: 76px; height: 76px; padding: 6px 10px; margin-bottom: 6px; border-radius: 12px; display: grid; place-items: center;
+  background: #fffdf5; color: #2b2d42; font-size: 19px; font-weight: 900; line-height: 1.05; text-align: right;
+  box-shadow: inset 0 -4px 0 var(--m);
+}
+.cs-wrap { position: absolute; inset: 76px 8px 46px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; }
+.cs-paper {
+  position: relative; flex: none; border-radius: 18px; background: #fffdf5; color: #2b2d42;
+  box-shadow: 0 24px 50px -20px rgba(0,0,0,.7), inset 0 0 0 1px rgba(0,0,0,.06);
+  background-image: linear-gradient(rgba(60,90,200,.07) 1px, transparent 1px), linear-gradient(90deg, rgba(60,90,200,.07) 1px, transparent 1px);
+  background-size: calc(var(--u) / 2) calc(var(--u) / 2); background-position: calc(var(--u) * .45) calc(var(--u) * .45);
+}
+.cs-sheet { position: absolute; inset: 0; pointer-events: none; }
+.cs-ink { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: crosshair; z-index: 2; }
+.cs-d { position: absolute; width: var(--u); height: var(--u); display: grid; place-items: center; font-size: calc(var(--u) * .78); font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; }
+.cs-d.sign { font-size: calc(var(--u) * .7); }
+.cs-line { position: absolute; height: max(3px, calc(var(--u) * .045)); border-radius: 3px; background: #2b2d42; }
+.cs-box { position: absolute; border: 2px dashed #9aa3c7; border-radius: calc(var(--u) * .14); transition: border-color .2s, background .2s; display: grid; place-items: center; }
+.cs-box.bad { border: 3px solid #e53935; background: rgba(229,57,53,.08); }
+.cs-box.good { border: 3px solid #2e7d32; background: rgba(46,125,50,.08); }
+.cs-read { position: absolute; left: 50%; top: 100%; transform: translateX(-50%); margin-top: 2px; white-space: nowrap; font-size: max(11px, calc(var(--u) * .15)); font-weight: 800; color: #e53935; }
+.cs-neat { font-size: calc(var(--u) * .78); font-weight: 800; color: #2e7d32; animation: mp-star .45s cubic-bezier(.3,1.6,.5,1) both; }
+.cs-tools { display: flex; gap: 12px; align-items: center; }
+.cs-paper.mp-shake { animation: cs-shake .4s; }
+@keyframes cs-shake { 20%, 60% { transform: translateX(-8px); } 40%, 80% { transform: translateX(8px); } }
