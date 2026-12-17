@@ -8,6 +8,7 @@
 // A game is 5 rounds against the clock: score = sums right first go + speed bonus.
 import { sound } from '../../js/engine/sound.js';
 import { icon } from '../../js/engine/icons.js';
+import { columns } from './columns.js';
 
 const SAVE_KEY = 'kg-maths-puzzles';
 const COLOURS = ['#ff8a65', '#ffd54f', '#81c784', '#4fc3f7', '#ba68c8'];
@@ -105,6 +106,22 @@ function pentShape(cx, cy, r, normals) {
 function load() {
   try { return Object.assign({ best: {}, how: false }, JSON.parse(localStorage.getItem(SAVE_KEY)) || {}); }
   catch (e) { return { best: {}, how: false }; }
+}
+
+// A worksheet sum for the menu card.
+function columnArt() {
+  return `<svg viewBox="0 0 110 110" aria-hidden="true">
+    <rect x="12" y="6" width="86" height="98" rx="8" fill="#fffdf5" transform="rotate(-4 55 55)"/>
+    <g transform="rotate(-4 55 55)" font-family="Nunito, sans-serif" font-weight="900" fill="#2b2d42" text-anchor="middle">
+      <text x="62" y="18" font-size="11" fill="#e53935">4</text><text x="74" y="18" font-size="11" fill="#e53935">1</text>
+      <text x="58" y="38" font-size="20">5</text><text x="78" y="38" font-size="20">2</text>
+      <text x="36" y="60" font-size="20">−</text><text x="58" y="60" font-size="20">2</text><text x="78" y="60" font-size="20">7</text>
+      <rect x="28" y="66" width="62" height="3" rx="1.5"/>
+      <rect x="48" y="74" width="20" height="24" rx="3" fill="none" stroke="#9aa3c7" stroke-width="2" stroke-dasharray="3 3"/>
+      <rect x="68" y="74" width="20" height="24" rx="3" fill="none" stroke="#9aa3c7" stroke-width="2" stroke-dasharray="3 3"/>
+      <path d="M53 80 C56 77 62 77 62 82 C62 86 54 90 53 95 L63 95" fill="none" stroke="#3949ab" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M73 79 L83 79 L76 95" fill="none" stroke="#3949ab" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+    </g></svg>`;
 }
 
 // A small flower of pentagons for menus (no numbers).
@@ -209,9 +226,10 @@ export function mount(stage) {
       <h2 class="ui-title">Pick a puzzle</h2>
       <div class="mp-types">
         <button class="mp-type" data-t="pent">${flowerArt()}Pentagons<small>Find the two that make the middle</small></button>
-        <button class="mp-type soon">${flowerArt().replace(/fill="#[0-9a-f]{6}"/g, 'fill="#555a7a"')}More soon<small>New puzzles on the way</small></button>
+        <button class="mp-type" data-t="cols">${columnArt()}Column take away<small>Write the answer</small></button>
       </div>`);
     o.querySelector('[data-t="pent"]').addEventListener('click', () => { sound.pop(); showModes(); });
+    o.querySelector('[data-t="cols"]').addEventListener('click', () => { sound.pop(); col.showModes(); });
   }
 
   const fmt = sec => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`;
@@ -649,7 +667,15 @@ export function mount(stage) {
     o.querySelector('.again').addEventListener('click', () => { sound.pop(); startGame(m); });
   }
 
-  const onHide = () => { if (document.hidden && G && G.t0) pause(); };
+  // Column take away lives in columns.js and shares these bits.
+  let colPause = null;
+  const col = columns({
+    root, overlay, burst, save, store, later, clearTimers, showHub, fx, sizeFx,
+    every: (ms, fn) => { clearInterval(clock); clock = setInterval(fn, ms); },
+    setPause: fn => { colPause = fn; },
+  });
+
+  const onHide = () => { if (document.hidden) { if (G && G.t0) pause(); else if (colPause) colPause(); } };
   document.addEventListener('visibilitychange', onHide);
 
   showHub();
