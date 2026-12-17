@@ -30,6 +30,8 @@ function load() {
   return s;
 }
 const kindOf = t => t.kind || t.car;
+// each car only races on its own sort of track: F1 car -> race tracks, e-kart -> kart tracks
+const tracksFor = car => TRACKS.filter(t => kindOf(t) === car);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const starsOf = sc => (sc >= 880 ? 3 : sc >= 700 ? 2 : sc >= 450 ? 1 : 0);
 const starText = n => '★'.repeat(n) + '☆'.repeat(3 - n);
@@ -113,7 +115,7 @@ export function mount(stage) {
       <div class="ui-label">Your car</div>
       <div class="ah-cars">${Object.values(CARS).map(c => `<button class="ah-car ${car() === c.id ? 'on' : ''}" data-c="${c.id}"><span class="i">${c.icon}</span><b>${c.name}</b><small>${c.blurb}</small></button>`).join('')}</div>
       <div class="ui-choices ah-modes">
-        <button class="ui-choice" data-m="tracks"><span class="i">🏁</span>Pick a track<small>${TRACKS.length} real tracks, every corner</small></button>
+        <button class="ui-choice" data-m="tracks"><span class="i">🏁</span>Pick a track<small>${tracksFor(car()).length} ${car() === 'kart' ? 'kart' : 'race'} tracks, every corner</small></button>
         <button class="ui-choice" data-m="random"><span class="i">🎲</span>Random corners<small>${RANDOM_COUNT} corners. Best: ${save.randoms[car()] || '–'}</small></button>
       </div>
       <div class="ui-row"><button class="ui-btn ghost how">❓ How to find the line</button></div>`);
@@ -150,15 +152,13 @@ export function mount(stage) {
   }
 
   // ------------------------------------------------------------ tracks
-  let filter = 'all';
   function tracks() {
     clearScreen();
-    const list = TRACKS.filter(t => filter === 'all' || (filter === 'kart' ? kindOf(t) === 'kart' : kindOf(t) !== 'kart'));
+    const list = tracksFor(car());
     const o = overlay(`
       <div class="ui-kicker">Apex Hunter</div>
       <h2 class="ui-title">Pick a track</h2>
-      <div class="ui-sub">Driving: ${carChip()}</div>
-      <div class="ui-seg ah-filter">${[['all', 'All'], ['f1', 'Race tracks'], ['kart', 'Kart tracks']].map(([k, l]) => `<button data-f="${k}" class="${filter === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+      <div class="ui-sub">Driving: ${carChip()} <small class="ah-dim">(change car on the home screen)</small></div>
       <div class="ah-tracks">${list.map(t => `
         <button class="ah-track" data-t="${t.id}">
           <canvas></canvas>
@@ -167,7 +167,6 @@ export function mount(stage) {
           <span class="ah-st">★ ${trackStars(t)}/${t.corners.length * 3}</span>
         </button>`).join('')}</div>
       <div class="ui-row ah-foot"><button class="ui-btn ghost back">${icon('back')} Back</button></div>`, 'wide');
-    o.querySelectorAll('.ah-filter button').forEach(b => click(b, () => { filter = b.dataset.f; tracks(); }));
     o.querySelectorAll('.ah-track').forEach(b => {
       const t = TRACKS.find(x => x.id === b.dataset.t);
       const cv = b.querySelector('canvas'), dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -221,22 +220,19 @@ export function mount(stage) {
   }
 
   // ------------------------------------------------------------ random
-  let randomPool = 'all';
   function randomSetup() {
     clearScreen();
     const o = overlay(`
       <div class="ui-kicker">Random corners</div>
-      <h2 class="ui-title">${RANDOM_COUNT} corners, any track</h2>
+      <h2 class="ui-title">${RANDOM_COUNT} corners, any ${car() === 'kart' ? 'kart' : 'race'} track</h2>
       <div class="ui-sub">${carChip()} Score up to 1000 per corner. Can you beat ${save.randoms[car()] || 'your first go'}?</div>
-      <div class="ui-seg ah-pool">${[['all', 'All tracks'], ['f1', 'Race tracks'], ['kart', 'Kart tracks']].map(([k, l]) => `<button data-p="${k}" class="${randomPool === k ? 'on' : ''}">${l}</button>`).join('')}</div>
       <div class="ui-label">You and your friends</div>
       <div class="ah-lb"></div>
       <div class="ui-row ah-foot"><button class="ui-btn ghost back">${icon('back')} Back</button><button class="ui-btn primary go">🎲 Go!</button></div>`);
-    o.querySelectorAll('.ah-pool button').forEach(b => click(b, () => { randomPool = b.dataset.p; o.querySelectorAll('.ah-pool button').forEach(x => x.classList.toggle('on', x === b)); }));
     click(o.querySelector('.back'), home);
     click(o.querySelector('.go'), () => {
       const all = [];
-      for (const t0 of TRACKS) if (randomPool === 'all' || (randomPool === 'kart') === (kindOf(t0) === 'kart')) { const t = withCar(t0, car()); for (const c of t.corners) all.push({ t, c }); }
+      for (const t0 of tracksFor(car())) { const t = withCar(t0, car()); for (const c of t.corners) all.push({ t, c }); }
       const run = { list: shuffle(all).slice(0, RANDOM_COUNT), i: 0, scores: [] };
       play({ mode: 'random', run, t: run.list[0].t, c: run.list[0].c });
     });
