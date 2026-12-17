@@ -122,3 +122,8 @@
 .mp-score { font-size: 72px; font-weight: 900; line-height: 1; color: #ffd36e; animation: mp-star .6s cubic-bezier(.3,1.6,.5,1) both; }
 .mp-break { display: grid; grid-template-columns: 1fr auto; gap: 6px 18px; width: min(320px, 100%); font-size: 16px; font-weight: 700; text-align: left; color: var(--ui-dim); }
 .mp-break b { text-align: right; color: var(--ui-text); }
+.mp-op circle { fill: var(--c); stroke: #fff; stroke-width: 2; }
+.mp-op text { fill: #15172e; font-size: 24px; font-weight: 900; text-anchor: middle; dominant-baseline: central; }
+.mp-pent.locked .mp-op circle { fill: rgba(255,255,255,.12); stroke: rgba(255,255,255,.3); }
+.mp-pent.locked .mp-op text { fill: rgba(255,255,255,.6); }
+.mp-mode .big.long { font-size: 24px; padding-top: 6px; }

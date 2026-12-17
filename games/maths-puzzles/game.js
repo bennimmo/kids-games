@@ -1,6 +1,7 @@
 // Maths Puzzles – a set of number puzzles (more types to come).
 // Pentagons: each pentagon has a number in the middle and one on every side.
-// Pick the two side numbers that add up to the middle, then tap the middle.
+// Pick the two side numbers that add up to the middle (or, in take-away modes, whose
+// difference is the middle), then tap the middle.
 // Five pentagons sit round a final one; each one solved sends its middle number
 // to a side of the final pentagon. Solve the final one to finish the round.
 // Number bonds: every number stays within the mode's limit (10, 20 or tens to 100).
@@ -14,11 +15,20 @@ const INNER_COLOUR = '#f48fb1';
 
 // Middles of the outer pentagons come from lo..hi; nothing on the board goes over max.
 // scale: tens mode is bonds to 10 times ten. par: seconds for 5 rounds before the speed bonus runs out.
+// op: 'add' (the two make the middle) or 'sub' (bigger take away smaller makes the middle).
 const MODES = [
-  { id: 'b10', name: 'Bonds to 10', short: 'to 10', lo: 3, hi: 9, max: 10, scale: 1, par: 240, colour: '#81c784' },
-  { id: 'b20', name: 'Bonds to 20', short: 'to 20', lo: 4, hi: 18, max: 20, scale: 1, par: 330, near: true, colour: '#4fc3f7' },
-  { id: 't100', name: 'Tens to 100', short: 'tens', lo: 3, hi: 9, max: 10, scale: 10, par: 270, colour: '#ffd54f' },
+  { id: 'b10', op: 'add', label: '+10', name: 'Bonds to 10', short: 'to 10', lo: 3, hi: 9, max: 10, scale: 1, par: 240, colour: '#81c784' },
+  { id: 'b20', op: 'add', label: '+20', name: 'Bonds to 20', short: 'to 20', lo: 4, hi: 18, max: 20, scale: 1, par: 330, near: true, colour: '#4fc3f7' },
+  { id: 't100', op: 'add', label: '+10s', name: 'Tens to 100', short: 'tens', lo: 3, hi: 9, max: 10, scale: 10, par: 270, colour: '#ffd54f' },
+  { id: 's10', op: 'sub', label: '−10', name: 'Take away within 10', short: 'within 10', lo: 1, hi: 8, max: 10, scale: 1, par: 270, colour: '#ff8a65' },
+  { id: 's20', op: 'sub', label: '−20', name: 'Take away within 20', short: 'within 20', lo: 2, hi: 17, max: 20, scale: 1, par: 360, near: true, colour: '#ba68c8' },
 ];
+const OPS = {
+  add: { sign: '+', fits: (a, b, t) => a + b === t, sum: (a, b) => `${a} + ${b}`, val: (a, b) => a + b,
+    ask: 'Pick two numbers that add up to the middle', fin: 'Final puzzle: which two add up?' },
+  sub: { sign: '−', fits: (a, b, t) => Math.abs(a - b) === t, sum: (a, b) => `${Math.max(a, b)} − ${Math.min(a, b)}`, val: (a, b) => Math.abs(a - b),
+    ask: 'Pick two numbers: bigger take away smaller = the middle', fin: 'Final puzzle: which two take away to make it?' },
+};
 const ROUNDS = 5;
 const PTS_FIRST = 100, PTS_LATER = 40, PTS_SPEED = 10; // speed: per second under par
 
@@ -29,28 +39,31 @@ function shuffle(a) {
   for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
   return a;
 }
-const pairsMaking = (nums, t) => {
+const pairsMaking = (nums, t, op = 'add') => {
   let n = 0;
-  for (let i = 0; i < nums.length; i++) for (let j = i + 1; j < nums.length; j++) if (nums[i] + nums[j] === t) n++;
+  const fits = OPS[op].fits;
+  for (let i = 0; i < nums.length; i++) for (let j = i + 1; j < nums.length; j++) if (fits(nums[i], nums[j], t)) n++;
   return n;
 };
 
-// Five different side numbers (1..max) where exactly one pair adds up to t.
+// Five different side numbers (1..max) where exactly one pair makes t.
 function makeSides(t, mode) {
-  const max = mode.max;
+  const max = mode.max, sub = mode.op === 'sub';
   for (let tries = 0; tries < 3000; tries++) {
-    const a = rint(1, t - 1), b = t - a;
+    let a, b;
+    if (sub) { b = rint(1, max - t); a = b + t; } else { a = rint(1, t - 1); b = t - a; }
     if (a === b) continue;
     const set = [a, b];
     let guard = 0;
     while (set.length < 5 && guard++ < 80) {
       let d;
       if (mode.near && Math.random() < 0.5) d = pick([a, b]) + pick([-2, -1, 1, 2]);
+      else if (sub) d = rint(1, max);
       else d = Math.random() < 0.8 || t >= max ? rint(1, t - 1) : rint(t + 1, max);
       if (d < 1 || d > max || d === t || set.includes(d)) continue;
       set.push(d);
     }
-    if (set.length === 5 && pairsMaking(set, t) === 1) return shuffle(set);
+    if (set.length === 5 && pairsMaking(set, t, mode.op) === 1) return shuffle(set);
   }
   return null;
 }
@@ -64,8 +77,8 @@ function makeBoard(mode) {
     const mids = shuffle([...s]);
     const ok = [];
     for (let i = 0; i < 5; i++) for (let j = i + 1; j < 5; j++) {
-      const t = mids[i] + mids[j];
-      if (t <= mode.max && pairsMaking(mids, t) === 1) ok.push(t);
+      const t = OPS[mode.op].val(mids[i], mids[j]);
+      if (t >= 1 && t <= mode.max && pairsMaking(mids, t, mode.op) === 1) ok.push(t);
     }
     if (!ok.length) continue;
     const sides = mids.map(m => makeSides(m, mode));
@@ -195,7 +208,7 @@ export function mount(stage) {
       <div class="ui-kicker">Maths Puzzles</div>
       <h2 class="ui-title">Pick a puzzle</h2>
       <div class="mp-types">
-        <button class="mp-type" data-t="pent">${flowerArt()}Pentagons<small>Find the two that add up</small></button>
+        <button class="mp-type" data-t="pent">${flowerArt()}Pentagons<small>Find the two that make the middle</small></button>
         <button class="mp-type soon">${flowerArt().replace(/fill="#[0-9a-f]{6}"/g, 'fill="#555a7a"')}More soon<small>New puzzles on the way</small></button>
       </div>`);
     o.querySelector('[data-t="pent"]').addEventListener('click', () => { sound.pop(); showModes(); });
@@ -213,7 +226,7 @@ export function mount(stage) {
       <p class="ui-sub">${ROUNDS} rounds against the clock. Beat your best score!</p>
       <div class="mp-modes">
         ${MODES.map(m => `<button class="mp-mode" data-m="${m.id}" style="--m:${m.colour}">
-          <span class="big">${m.short === 'tens' ? '10s' : m.max}</span>
+          <span class="big${m.label.length > 3 ? ' long' : ''}">${m.label}</span>
           <b>${m.name}</b>
           <small>${save.best[m.id] ? `Best ${save.best[m.id]}` : 'No score yet'}</small>
         </button>`).join('')}
@@ -242,6 +255,7 @@ export function mount(stage) {
       <div class="ui-kicker">How to play</div>
       <div class="mp-how">${ex}<div>
         <p>Find the <b>two side numbers</b> that add up to the <b>middle</b>.</p>
+        <p><b>Take away</b> modes: the bigger one take away the smaller one makes the middle.</p>
         <p>Tap them, then <b>tap the middle</b>.</p>
         <p>Solve all five, then the <b>big one in the centre</b>.</p>
         <p>${ROUNDS} rounds. <b>Right first go</b> and <b>fast</b> = big score.</p></div></div>
@@ -295,7 +309,7 @@ export function mount(stage) {
         <button class="ui-hud-btn pause" aria-label="Pause">${icon('pause')}</button>
       </div>
       <div class="mp-board"><svg viewBox="${VIEW}" preserveAspectRatio="xMidYMid meet">${pents.map(pentSVG).join('')}<g class="mp-float"></g></svg></div>
-      <div class="mp-prompt">Pick two numbers that add up to the middle</div>
+      <div class="mp-prompt">${OPS[mode.op].ask}</div>
       <div class="mp-banner"><small>${mode.name}</small>Round ${G.round}<span>of ${ROUNDS}</span></div>`;
     root.appendChild(fx);
     sizeFx();
@@ -334,6 +348,12 @@ export function mount(stage) {
     return big ? (s > 2 ? 26 : 32) : (s > 2 ? 20 : 25);
   }
 
+  // A little + or − in the outer corner, so it's clear what to do with the two numbers.
+  function opBadge(p) {
+    const [x, y] = at(p.cx, p.cy, p.r * 0.76, p.inner ? 90 : p.normals[0] + 180);
+    return `<g class="mp-op"><circle cx="${x}" cy="${y}" r="14"/><text x="${x}" y="${y}">${OPS[G.mode.op].sign}</text></g>`;
+  }
+
   function pentSVG(p) {
     const sideR = p.r * Math.cos(Math.PI / 5) * 0.67;
     const midR = p.inner ? 36 : 31;
@@ -350,6 +370,7 @@ export function mount(stage) {
     return `<g class="mp-pent${p.inner ? ' locked' : ''}" data-pent="${p.k}" style="--c:${p.colour}"><g class="a">
       <polygon class="shape" points="${pentShape(p.cx, p.cy, p.r, p.normals)}"/>
       ${sides}
+      ${opBadge(p)}
       <g class="mp-num mp-mid" data-p="${p.k}" data-i="m">
         <circle class="hit" cx="${p.cx}" cy="${p.cy}" r="${midR + 8}"/>
         <g class="a"><circle class="b" cx="${p.cx}" cy="${p.cy}" r="${midR}"/>
@@ -418,7 +439,7 @@ export function mount(stage) {
     const out = $('.mp-out');
     if (out) out.hidden = k === null;
     if (k === null) say(L.left ? 'Tap a pentagon' : 'Now the big one in the centre!', !L.left);
-    else { const p = L.pents[k]; say(p.inner ? 'Final puzzle: which two add up?' : 'Pick two numbers that add up to the middle'); }
+    else { const p = L.pents[k]; say(p.inner ? OPS[G.mode.op].fin : OPS[G.mode.op].ask); }
     const from = L.box.slice(), to = boxFor(k), t0 = performance.now(), dur = 420;
     const svg = $('.mp-board svg');
     const step = now => {
@@ -476,7 +497,7 @@ export function mount(stage) {
     }
     showSel();
     if (L.picks.length === 2) say('Now tap the middle number', true);
-    else say(p.inner ? 'Final puzzle: which two add up?' : 'Pick two numbers that add up to the middle');
+    else say(p.inner ? OPS[G.mode.op].fin : OPS[G.mode.op].ask);
   }
 
   function tapMiddle(k) {
@@ -487,7 +508,7 @@ export function mount(stage) {
       return;
     }
     const [a, b] = L.picks.map(i => p.nums[i]);
-    if (a + b === p.target) right(k, a, b);
+    if (OPS[G.mode.op].fits(a, b, p.target)) right(k, a, b);
     else wrong(k, a, b);
   }
 
@@ -496,7 +517,8 @@ export function mount(stage) {
     L.pents[k].missed = true;
     sfx.wrong();
     anim(pentEl(k).firstElementChild, 'mp-shake');
-    say(`${a} + ${b} = ${a + b}. Not ${L.pents[k].target}, try again!`, true);
+    const op = OPS[G.mode.op];
+    say(`${op.sum(a, b)} = ${op.val(a, b)}. Not ${L.pents[k].target}, try again!`, true);
     L.busy = true;
     later(450, () => { L.busy = false; clearSel(); });
   }
@@ -523,7 +545,7 @@ export function mount(stage) {
     const t = document.createElementNS('http://www.w3.org/2000/svg', 'text');
     t.setAttribute('class', 'mp-sum'); t.setAttribute('x', p.cx); t.setAttribute('y', p.cy - p.r * 0.2);
     t.setAttribute('font-size', p.inner ? 44 : 34);
-    t.textContent = `${a} + ${b} = ${p.target}`;
+    t.textContent = `${OPS[G.mode.op].sum(a, b)} = ${p.target}`;
     float.appendChild(t);
     later(1500, () => { ring.remove(); t.remove(); });
     const [sx, sy] = toScreen(p.cx, p.cy);
@@ -590,7 +612,7 @@ export function mount(stage) {
           pentEl(5).classList.remove('locked');
           anim(pentEl(5).firstElementChild, 'mp-pop');
           sfx.unlock();
-          say(small() ? 'Final puzzle! Tap the centre pentagon' : 'Final puzzle: which two add up?', true);
+          say(small() ? 'Final puzzle! Tap the centre pentagon' : OPS[G.mode.op].fin, true);
         });
       }
     };
