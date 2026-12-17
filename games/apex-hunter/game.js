@@ -3,7 +3,7 @@
 // then drive it from the cockpit. Random mode mixes corners from every track.
 import { TRACKS } from './tracks.js';
 import { CARS, withCar, cornerWindow, readStroke, scoreLine, nextStraight, marks as lineMarks, idealOffsets, kmh } from './line.js';
-import { makeView, trackView, mixView, drawCorner, drawLine, drawStroke, drawPin, drawTrackMap } from './render.js';
+import { makeView, trackView, mixView, viewAt, drawCorner, drawLine, drawStroke, drawPin, drawTrackMap } from './render.js';
 import { sound } from '../../js/engine/sound.js';
 import { icon } from '../../js/engine/icons.js';
 import { firebaseCore, friendUids } from '../../js/engine/net.js';
@@ -276,6 +276,7 @@ export function mount(stage) {
         <div class="ah-title"><small>${CARS[t.car].icon} ${t.flag} ${esc(t.name)} · Turn ${c.n} ${prog}</small><b>${esc(c.name)}</b><span>${c.type} · ${c.dir === 'left' ? '↰ left' : '↱ right'}${nextStraight(t, c).long ? ' · <em class="ah-long">long straight next!</em>' : ''}</span></div>
         <canvas class="ah-mini"></canvas>
       </div>
+      <button class="ui-hud-btn ah-fit" aria-label="Back to the corner" hidden>🎯</button>
       <div class="ah-msg">Draw your line from the <b class="g">green line</b> to the <b>🏁 flag</b></div>
       <div class="ah-bar">
         <button class="ui-btn ghost ah-clear">${icon('undo')} Clear</button>
@@ -291,11 +292,23 @@ export function mount(stage) {
     let cornerView = null, wideView = null, intro = performance.now(), introRaf = 0;
     const HOLD = 1100, ZOOM = 1500;
     const introF = () => { if (intro == null) return 1; const e = (performance.now() - intro - HOLD) / ZOOM; return e <= 0 ? 0 : e >= 1 ? 1 : e * e * (3 - 2 * e); };
+    // pinch / wheel zoom: userView overrides the corner view until reset
+    let userView = null;
+    const fitBtn = el.querySelector('.ah-fit');
     function setView() {
       if (!cornerView) return;
       const f = introF();
-      view = f >= 1 ? cornerView : mixView(wideView, cornerView, f);
+      view = userView || (f >= 1 ? cornerView : mixView(wideView, cornerView, f));
+      fitBtn.hidden = !userView || !!drv;
     }
+    // a view at scale sc where world point w sits at screen point (sx, sy)
+    function viewPinned(sc, w, sx, sy) {
+      const b = cornerView.box, r = cornerView.r, cs = Math.cos(r), sn = Math.sin(r);
+      sc = Math.max(wideView.s * 0.7, Math.min(cornerView.s * 5, sc));
+      const xr = cs * w.x - sn * w.y, yr = sn * w.x + cs * w.y;
+      return viewAt(sc, r, xr - (sx - b.x - b.w / 2) / sc, yr + (sy - b.y - b.h / 2) / sc, b);
+    }
+    function resetZoom() { userView = null; setView(); paint(); }
     function introTick() {
       if (!el.isConnected || intro == null) return;
       if (!cornerView) { intro = performance.now(); introRaf = requestAnimationFrame(introTick); return; }
@@ -316,6 +329,7 @@ export function mount(stage) {
         : { x: 10, y: 86, w: W - 20, h: H - 86 - 84 };
       cornerView = makeView(t, win, W, H, box);
       wideView = trackView(t, cornerView.r, box);
+      userView = null;
       setView();
       const mini = el.querySelector('.ah-mini');
       if (mini.clientWidth) { mini.width = mini.clientWidth * dpr; mini.height = mini.clientHeight * dpr; drawTrackMap(mini.getContext('2d'), t, mini.clientWidth, mini.clientHeight, dpr, { pad: 8, lw: 3, highlight: c }); }
@@ -324,7 +338,7 @@ export function mount(stage) {
     function paint() {
       if (!view) return;
       const fi = introF();
-      drawCorner(ctx, t, win, { dpr, W, H, view, all: fi < 1 });
+      drawCorner(ctx, t, win, { dpr, W, H, view, all: true });
       if (fi < 0.7) { const i = Math.round((c.a + c.b) / 2); drawPin(ctx, t, i, 0, view, dpr, c.name.startsWith("Turn") ? c.name : `Turn ${c.n}: ${c.name}`, "#ffd54f"); }
       if (hinted && !result) for (const [lbl, i, col] of [['Turn in', mk.turnIn, '#22c55e'], ['Apex', mk.apex, '#ffeb3b'], ['Exit', mk.exit, '#ef4444']]) drawPin(ctx, t, i, ideal[i - win.i0], view, dpr, lbl, col);
       if (result) {
@@ -337,28 +351,77 @@ export function mount(stage) {
     }
     const ro = new ResizeObserver(layout); ro.observe(el);
     introRaf = requestAnimationFrame(introTick);
-    click(el.querySelector('.ah-mini'), () => { if (!result && !drv && !drawing) startIntro(); });
+    click(el.querySelector('.ah-mini'), () => { if (!result && !drv && !drawing) { userView = null; startIntro(); } });
+    click(fitBtn, resetZoom);
 
     // drawing
     const toWorld = e => { const r = cv.getBoundingClientRect(); return view.toWorld(e.clientX - r.left, e.clientY - r.top); };
-    let lastScreen = null;
+    const local = e => { const r = cv.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+    let lastScreen = null, prevStroke = [];
+    // one finger draws; two fingers pinch to zoom and drag to look around.
+    // After checking a line, one finger drags the map too.
+    const touches = new Map();
+    let pinch = null;
+    function startPinch() {
+      const [a, b] = [...touches.values()];
+      const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+      pinch = { d: Math.max(20, Math.hypot(a.x - b.x, a.y - b.y)), s: view.s, w: view.toWorld(mid.x, mid.y) };
+    }
+    function startPan(p) { pinch = { pan: true, s: view.s, w: view.toWorld(p.x, p.y) }; }
+    function movePinch() {
+      const pts = [...touches.values()];
+      if (pinch.pan) { userView = viewPinned(pinch.s, pinch.w, pts[0].x, pts[0].y); }
+      else {
+        const [a, b] = pts, mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+        userView = viewPinned(pinch.s * Math.max(20, Math.hypot(a.x - b.x, a.y - b.y)) / pinch.d, pinch.w, mid.x, mid.y);
+      }
+      setView(); paint();
+    }
     cv.addEventListener('pointerdown', e => {
-      if (result || drv) return;
+      if (drv) return;
       if (intro != null) { skipIntro(); return; }
       e.preventDefault();
       cv.setPointerCapture(e.pointerId);
+      touches.set(e.pointerId, local(e));
+      if (touches.size >= 2) {
+        // second finger: stop drawing, put back the old line, start the pinch
+        if (drawing) { drawing = false; stroke = prevStroke; goBtn.disabled = stroke.length < 4; if (!stroke.length) msg.hidden = false; }
+        startPinch(); paint(); return;
+      }
+      if (result || e.button === 1 || e.button === 2) { startPan(local(e)); return; }
+      prevStroke = stroke;
       drawing = true; stroke = [toWorld(e)]; lastScreen = { x: e.clientX, y: e.clientY };
       msg.classList.remove('bad'); msg.hidden = true; paint();
     });
     cv.addEventListener('pointermove', e => {
+      if (touches.has(e.pointerId)) touches.set(e.pointerId, local(e));
+      if (pinch) { movePinch(); return; }
       if (!drawing) return;
       if (Math.hypot(e.clientX - lastScreen.x, e.clientY - lastScreen.y) < 3) return;
       lastScreen = { x: e.clientX, y: e.clientY };
       stroke.push(toWorld(e)); paint();
     });
-    const end = () => { if (!drawing) return; drawing = false; goBtn.disabled = stroke.length < 4; };
+    const end = e => {
+      touches.delete(e.pointerId);
+      if (pinch) {
+        // one finger left after a pinch: keep dragging with it
+        if (touches.size === 1) startPan([...touches.values()][0]); else if (!touches.size) pinch = null;
+        return;
+      }
+      if (!drawing) return; drawing = false; goBtn.disabled = stroke.length < 4;
+    };
     cv.addEventListener('pointerup', end);
     cv.addEventListener('pointercancel', end);
+    cv.addEventListener('contextmenu', e => e.preventDefault());
+    // mouse wheel / trackpad zoom
+    cv.addEventListener('wheel', e => {
+      if (drv || !view) return;
+      e.preventDefault();
+      if (intro != null) skipIntro();
+      const p = local(e);
+      userView = viewPinned(view.s * Math.exp(-e.deltaY * 0.0015), view.toWorld(p.x, p.y), p.x, p.y);
+      setView(); paint();
+    }, { passive: false });
 
     function say(text, bad) { msg.innerHTML = text; msg.hidden = false; msg.classList.toggle('bad', !!bad); }
     click(el.querySelector('.ah-clear'), () => { stroke = []; goBtn.disabled = true; say('Draw your line from the <b class="g">green line</b> to the <b>🏁 flag</b>'); paint(); });

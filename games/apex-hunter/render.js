@@ -151,7 +151,7 @@ export function drawCorner(ctx, t, win, o) {
 
   // fade the bits outside the window
   ctx.lineCap = 'butt';
-  ctx.strokeStyle = 'rgba(14,18,32,.45)'; ctx.lineWidth = wv + 2;
+  ctx.strokeStyle = 'rgba(14,18,32,.32)'; ctx.lineWidth = wv + 2;
   offsetPath(ctx, t, j0, win.i0, 0); ctx.stroke();
   offsetPath(ctx, t, win.i1, j1, 0); ctx.stroke();
 
