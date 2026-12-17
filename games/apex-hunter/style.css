@@ -97,6 +97,8 @@
 .ah-times b { font-size: 22px; font-weight: 900; }
 .ah-times i { font-style: normal; font-size: 12px; font-weight: 700; color: var(--ui-dim); }
 .ah-diff { font-weight: 800; font-size: 15px; }
+.ah-seg { font-size: 12px; opacity: .7; }
+.ah-long { font-style: normal; color: #ffd54f; font-weight: 800; }
 .ah-tips { margin: 0; padding-left: 20px; display: grid; gap: 6px; font-weight: 700; font-size: 15px; line-height: 1.35; }
 .ah-key { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 800; color: var(--ui-dim); }
 .ah-key span, .ah-who span { width: 22px; height: 5px; border-radius: 3px; display: inline-block; }

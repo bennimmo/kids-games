@@ -2,7 +2,7 @@
 // Pick a track, zoom into a corner, draw your line, get scored against the best line,
 // then drive it from the cockpit. Random mode mixes corners from every track.
 import { TRACKS } from './tracks.js';
-import { cornerWindow, readStroke, scoreLine, marks as lineMarks, idealOffsets, kmh } from './line.js';
+import { cornerWindow, readStroke, scoreLine, nextStraight, marks as lineMarks, idealOffsets, kmh } from './line.js';
 import { makeView, drawCorner, drawLine, drawStroke, drawPin, drawTrackMap } from './render.js';
 import { sound } from '../../js/engine/sound.js';
 import { icon } from '../../js/engine/icons.js';
@@ -252,7 +252,7 @@ export function mount(stage) {
       <canvas class="ah-cv"></canvas>
       <div class="ah-top">
         <button class="ui-hud-btn ah-back" aria-label="Back">${icon('back')}</button>
-        <div class="ah-title"><small>${t.flag} ${esc(t.name)} · Turn ${c.n} ${prog}</small><b>${esc(c.name)}</b><span>${c.type} · ${c.dir === 'left' ? '↰ left' : '↱ right'}</span></div>
+        <div class="ah-title"><small>${t.flag} ${esc(t.name)} · Turn ${c.n} ${prog}</small><b>${esc(c.name)}</b><span>${c.type} · ${c.dir === 'left' ? '↰ left' : '↱ right'}${nextStraight(t, c).long ? ' · <em class="ah-long">long straight next!</em>' : ''}</span></div>
         <canvas class="ah-mini"></canvas>
       </div>
       <div class="ah-msg">Draw your line from the <b class="g">green line</b> to the <b>🏁 flag</b></div>
@@ -352,15 +352,17 @@ export function mount(stage) {
       result.stars >= 2 ? sound.win() : sound.pop();
       const meT = result.me.time, bestT = result.best.time;
       const diff = meT - bestT;
+      const sp = result.split;
       const vminMe = kmh(Math.min(...result.me.v)), vminBest = kmh(Math.min(...result.best.v));
       const nextLabel = g.mode === 'random' ? (g.run.i + 1 < RANDOM_COUNT ? 'Next corner ▶' : 'See score ▶') : (c.n < t.corners.length ? 'Next corner ▶' : 'Track ▶');
       card.innerHTML = `
         <div class="ah-score"><b class="n">0</b><span class="st">${starText(result.stars)}</span>${newBest ? '<span class="nb">New best!</span>' : prev && g.mode === 'track' ? `<span class="pb">Best ${prev}</span>` : ''}</div>
         <div class="ah-times">
-          <div><small>Your line</small><b>${meT.toFixed(2)}s</b><i>slowest ${vminMe} km/h</i></div>
-          <div class="best"><small>Best line</small><b>${bestT.toFixed(2)}s</b><i>slowest ${vminBest} km/h</i></div>
+          <div><small>Your line</small><b>${meT.toFixed(2)}s</b><i>slowest ${vminMe} km/h</i><i>end speed ${kmh(sp.exitMe)} km/h</i></div>
+          <div class="best"><small>Best line</small><b>${bestT.toFixed(2)}s</b><i>slowest ${vminBest} km/h</i><i>end speed ${kmh(sp.exitBest)} km/h</i></div>
         </div>
-        <div class="ah-diff">${diff <= 0.005 ? '⚡ As fast as the best line!' : `You are <b>${diff.toFixed(2)}s</b> slower`}</div>
+        <div class="ah-seg">Timed from the green line to the end of the next straight (${Math.round(sp.len)} m)</div>
+        <div class="ah-diff">${diff < -0.005 ? `⚡ <b>${(-diff).toFixed(2)}s</b> faster than the best line!` : diff <= 0.005 ? '⚡ As fast as the best line!' : `You are <b>${diff.toFixed(2)}s</b> slower`}</div>
         <ul class="ah-tips">${result.tips.map(x => `<li>${esc(x)}</li>`).join('')}</ul>
         <div class="ah-key"><span class="y"></span>Your line <span class="c"></span>Best line</div>
         <div class="ah-acts">
