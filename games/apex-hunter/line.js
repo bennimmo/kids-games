@@ -155,42 +155,47 @@ export function cornerWindow(t, c) {
 
 // ---------------------------------------------------------------- drawn line -> offsets
 // pts: [{x,y}] in track metres. Returns { u: Float64Array over i0..i1, ok, why }
-export function readStroke(t, win, pts) {
+// The line is drawn in bits: lift your finger, move the map, carry on.
+// Each new bit takes over from where it starts (so you can redo a part).
+// The line always starts at u0: the model's best line at the green gate.
+// Returns the joined-up line so far, and whether it is finished.
+export function readStrokes(t, win, strokes, u0) {
   const L = win.i1 - win.i0;
-  if (pts.length < 4) return { ok: false, why: 'short' };
-  const samples = [];
-  // first point: best match over the whole window
-  let hint = null;
-  for (const q of pts) {
-    const r = project(t, win, q, hint);
-    if (!r) continue;
-    hint = r.s;
-    samples.push(r);
+  let S = [win.i0], U = [u0];
+  for (const pts of strokes) {
+    const a = [], b = [];
+    let hint = null, maxS = -1e9;
+    for (const q of pts) {
+      const r = project(t, win, q, hint);
+      if (!r) continue;
+      hint = r.s;
+      if (r.s < maxS - 0.3) continue;
+      if (r.s <= maxS) { b[b.length - 1] = (b[b.length - 1] + r.u) / 2; continue; }
+      a.push(r.s); b.push(r.u); maxS = r.s;
+    }
+    while (a.length && a[0] <= win.i0 + 0.5) { a.shift(); b.shift(); }
+    if (a.length < 2) continue;
+    let k = 1; while (k < S.length && S[k] < a[0]) k++;
+    S = S.slice(0, k).concat(a); U = U.slice(0, k).concat(b);
   }
-  if (samples.length < 4) return { ok: false, why: 'short' };
-  // keep it moving forwards
-  const S = [], U = [];
-  let maxS = -1e9;
-  for (const r of samples) {
-    if (r.s < maxS - 0.3) continue;
-    if (r.s <= maxS) { U[U.length - 1] = (U[U.length - 1] + r.u) / 2; continue; }
-    S.push(r.s); U.push(r.u); maxS = r.s;
-  }
-  const s0 = S[0] - win.i0, s1 = S[S.length - 1] - win.i0;
-  const startOK = s0 <= win.lead * 0.55, endOK = s1 >= L - win.out * 0.55;
-  if (!startOK && !endOK) return { ok: false, why: 'both' };
-  if (!startOK) return { ok: false, why: 'start' };
-  if (!endOK) return { ok: false, why: 'end' };
+  const drawn = S.length > 2;
+  const s1 = S[S.length - 1] - win.i0;
   const u = new Float64Array(L + 1);
   let j = 0;
   for (let k = 0; k <= L; k++) {
     const s = win.i0 + k;
     while (j < S.length - 2 && S[j + 1] < s) j++;
-    if (s <= S[0]) u[k] = U[0];
-    else if (s >= S[S.length - 1]) u[k] = U[U.length - 1];
+    if (s >= S[S.length - 1]) u[k] = U[U.length - 1];
     else { const f = (s - S[j]) / (S[j + 1] - S[j] || 1); u[k] = U[j] + (U[j + 1] - U[j]) * Math.min(1, Math.max(0, f)); }
   }
-  return { ok: true, u: smoothArr(u, isKT(t) ? 2 : 1.2) };
+  const out = smoothArr(u, isKT(t) ? 2 : 1.2);
+  const d = u0 - out[0];
+  for (let k = 0; k < Math.min(12, out.length); k++) out[k] += d * (1 - k / 12);
+  const upto = Math.max(0, Math.min(L + 1, Math.round(s1) + 1));
+  if (!drawn) return { ok: false, why: 'short', u: out, upto: 0 };
+  if (S[1] - win.i0 > win.lead * 0.9) return { ok: false, why: 'start', u: out, upto };
+  if (s1 < L - win.out * 0.55) return { ok: false, why: 'end', u: out, upto };
+  return { ok: true, u: out, upto: L + 1 };
 }
 
 function project(t, win, q, hint) {

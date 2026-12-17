@@ -2,7 +2,7 @@
 // Pick a track, zoom into a corner, draw your line, get scored against the best line,
 // then drive it from the cockpit. Random mode mixes corners from every track.
 import { TRACKS } from './tracks.js';
-import { CARS, withCar, cornerWindow, readStroke, scoreLine, nextStraight, marks as lineMarks, idealOffsets, kmh } from './line.js';
+import { CARS, withCar, cornerWindow, readStrokes, scoreLine, at, nextStraight, marks as lineMarks, idealOffsets, kmh } from './line.js';
 import { makeView, trackView, mixView, viewAt, drawCorner, drawLine, drawStroke, drawPin, drawTrackMap } from './render.js';
 import { sound } from '../../js/engine/sound.js';
 import { icon } from '../../js/engine/icons.js';
@@ -277,9 +277,11 @@ export function mount(stage) {
         <canvas class="ah-mini"></canvas>
       </div>
       <button class="ui-hud-btn ah-fit" aria-label="Back to the corner" hidden>🎯</button>
-      <div class="ah-msg">Draw your line from the <b class="g">green line</b> to the <b>🏁 flag</b></div>
+      <button class="ui-hud-btn ah-move" aria-label="Move the map" aria-pressed="false">✋</button>
+      <div class="ah-msg">Draw from the <b class="g">green dot</b> to the <b>🏁 flag</b>. Lift your finger, move the map, carry on.</div>
       <div class="ah-bar">
-        <button class="ui-btn ghost ah-clear">${icon('undo')} Clear</button>
+        <button class="ui-btn ghost ah-undo" disabled>${icon('undo')} Undo</button>
+        <button class="ui-btn ghost ah-clear" disabled>Clear</button>
         <button class="ui-btn ghost ah-hint">💡 Hint</button>
         <button class="ui-btn go ah-go" disabled>Check my line</button>
       </div>
@@ -287,7 +289,7 @@ export function mount(stage) {
     root.appendChild(el);
     const cv = el.querySelector('.ah-cv'), ctx = cv.getContext('2d');
     const msg = el.querySelector('.ah-msg'), card = el.querySelector('.ah-card'), goBtn = el.querySelector('.ah-go');
-    let W = 0, H = 0, dpr = 1, view = null, stroke = [], drawing = false, result = null, hinted = false, anim = 0, animStart = 0, drv = null;
+    let W = 0, H = 0, dpr = 1, view = null, stroke = [], strokes = [], line = null, moveMode = false, drawing = false, result = null, hinted = false, anim = 0, animStart = 0, drv = null;
     // start zoomed out on the whole track, then zoom into the corner
     let cornerView = null, wideView = null, intro = performance.now(), introRaf = 0;
     const HOLD = 1100, ZOOM = 1500;
@@ -347,7 +349,16 @@ export function mount(stage) {
         drawLine(ctx, t, win.i0, u, view, dpr, { width: 6, colorBy: k => { const d = Math.abs(u[k] - ideal[k]) / half; return d < 0.18 ? '#7CFC6A' : d < 0.38 ? '#ffd54f' : '#ff5252'; } });
         drawLine(ctx, t, win.i0, ideal, view, dpr, { width: 4, color: '#40e0ff', glow: 'rgba(64,224,255,.25)', dash: [10, 8], upto: Math.round(f * ideal.length) });
         if (f >= 1) for (const [lbl, i, col] of [['Turn in', mk.turnIn, '#22c55e'], ['Apex', mk.apex, '#ffeb3b'], ['Exit', mk.exit, '#ef4444']]) drawPin(ctx, t, i, ideal[i - win.i0], view, dpr, lbl, col);
-      } else drawStroke(ctx, stroke, view, dpr);
+      } else {
+        if (line && line.upto > 1) drawLine(ctx, t, win.i0, line.u, view, dpr, { width: 6, color: '#ffeb3b', glow: 'rgba(0,0,0,.3)', upto: line.upto });
+        if (drawing && stroke.length) {
+          // join the new bit to the end of the line so far
+          const e = line && line.upto > 1 ? at(t, win.i0 + line.upto - 1, line.u[line.upto - 1]) : at(t, win.i0, ideal[0]);
+          const s0 = stroke[0], gap = Math.hypot(s0.x - e.x, s0.y - e.y) < t.width * 1.5;
+          drawStroke(ctx, gap ? [e, ...stroke] : stroke, view, dpr);
+        }
+        if (fi >= 0.7) drawPin(ctx, t, win.i0, ideal[0], view, dpr, 'Start', '#22c55e');
+      }
     }
     const ro = new ResizeObserver(layout); ro.observe(el);
     introRaf = requestAnimationFrame(introTick);
@@ -357,7 +368,7 @@ export function mount(stage) {
     // drawing
     const toWorld = e => { const r = cv.getBoundingClientRect(); return view.toWorld(e.clientX - r.left, e.clientY - r.top); };
     const local = e => { const r = cv.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
-    let lastScreen = null, prevStroke = [];
+    let lastScreen = null;
     // one finger draws; two fingers pinch to zoom and drag to look around.
     // After checking a line, one finger drags the map too.
     const touches = new Map();
@@ -385,11 +396,10 @@ export function mount(stage) {
       touches.set(e.pointerId, local(e));
       if (touches.size >= 2) {
         // second finger: stop drawing, put back the old line, start the pinch
-        if (drawing) { drawing = false; stroke = prevStroke; goBtn.disabled = stroke.length < 4; if (!stroke.length) msg.hidden = false; }
+        if (drawing) { drawing = false; stroke = []; if (!strokes.length) msg.hidden = false; }
         startPinch(); paint(); return;
       }
-      if (result || e.button === 1 || e.button === 2) { startPan(local(e)); return; }
-      prevStroke = stroke;
+      if (result || moveMode || e.button === 1 || e.button === 2) { startPan(local(e)); return; }
       drawing = true; stroke = [toWorld(e)]; lastScreen = { x: e.clientX, y: e.clientY };
       msg.classList.remove('bad'); msg.hidden = true; paint();
     });
@@ -408,8 +418,18 @@ export function mount(stage) {
         if (touches.size === 1) startPan([...touches.values()][0]); else if (!touches.size) pinch = null;
         return;
       }
-      if (!drawing) return; drawing = false; goBtn.disabled = stroke.length < 4;
+      if (!drawing) return; drawing = false;
+      if (stroke.length >= 2) strokes.push(stroke);
+      stroke = []; update(); paint();
     };
+    // join all the bits into one line
+    function update() {
+      line = strokes.length ? readStrokes(t, win, strokes, ideal[0]) : null;
+      goBtn.disabled = !line || line.upto < 3;
+      el.querySelector('.ah-undo').disabled = el.querySelector('.ah-clear').disabled = !strokes.length;
+    }
+    const moveBtn = el.querySelector('.ah-move');
+    click(moveBtn, () => { moveMode = !moveMode; moveBtn.classList.toggle('on', moveMode); moveBtn.setAttribute('aria-pressed', moveMode); moveBtn.textContent = moveMode ? '✏️' : '✋'; say(moveMode ? 'Drag to move the map. Tap ✏️ to draw again.' : 'Draw on from the end of your line.'); });
     cv.addEventListener('pointerup', end);
     cv.addEventListener('pointercancel', end);
     cv.addEventListener('contextmenu', e => e.preventDefault());
@@ -424,7 +444,8 @@ export function mount(stage) {
     }, { passive: false });
 
     function say(text, bad) { msg.innerHTML = text; msg.hidden = false; msg.classList.toggle('bad', !!bad); }
-    click(el.querySelector('.ah-clear'), () => { stroke = []; goBtn.disabled = true; say('Draw your line from the <b class="g">green line</b> to the <b>🏁 flag</b>'); paint(); });
+    click(el.querySelector('.ah-clear'), () => { strokes = []; update(); say('Draw from the <b class=\"g\">green dot</b> to the <b>🏁 flag</b>. Lift your finger, move the map, carry on.'); paint(); });
+    click(el.querySelector('.ah-undo'), () => { strokes.pop(); update(); if (!strokes.length) say('Draw from the <b class=\"g\">green dot</b> to the <b>🏁 flag</b>. Lift your finger, move the map, carry on.'); paint(); });
     click(el.querySelector('.ah-hint'), () => {
       if (hinted) return;
       hinted = true; el.querySelector('.ah-hint').disabled = true;
@@ -432,10 +453,10 @@ export function mount(stage) {
       paint();
     });
     click(goBtn, () => {
-      const r = readStroke(t, win, stroke);
+      const r = readStrokes(t, win, strokes, ideal[0]);
       if (!r.ok) {
         sound.bump();
-        say(r.why === 'start' ? 'Start your line at the <b class="g">green line</b>.' : r.why === 'end' ? 'Keep going all the way to the <b>🏁 flag</b>.' : 'Draw along the track, from the <b class="g">green line</b> to the <b>🏁 flag</b>.', true);
+        say(r.why === 'start' ? 'Start drawing near the <b class="g">green dot</b>.' : r.why === 'end' ? 'Carry on from the end of your line to the <b>🏁 flag</b>.' : 'Draw along the track, from the <b class="g">green dot</b> to the <b>🏁 flag</b>.', true);
         return;
       }
       result = { ...scoreLine(t, c, win, r.u, hinted), u: r.u };
@@ -480,7 +501,7 @@ export function mount(stage) {
           <button class="ui-btn go ah-next">${nextLabel}</button>
         </div>`;
       card.hidden = false;
-      el.querySelector('.ah-bar').hidden = true; msg.hidden = true;
+      el.querySelector('.ah-bar').hidden = true; msg.hidden = true; el.classList.add('done');
       animStart = performance.now();
       layout();
       // count up

@@ -74,7 +74,7 @@ Then open http://localhost:8000
 
 ## Games
 ### 🏎️ Apex Hunter (`games/apex-hunter/`)
-- Learn the racing line on real tracks. Pick your car, pick a track, pick a corner, draw your line with a finger.
+- Learn the racing line on real tracks. Pick your car, pick a track, pick a corner, draw your line with a finger. The line starts at the green dot (the best line out of the last bit). Draw it in bits: lift your finger, move the map (two fingers or ✋), carry on. Undo takes off the last bit.
 - Two cars (`line.js` `CARS`): F1 car (800 kg, 750 kW, downforce, drag) on the race tracks, and E-kart (Rotax E10 Mini: 7.5 kW electric, 116 kg with a 40 kg driver, weight shift and inside-wheel lift; grip set so Shenington comes out at the real 54.0 s lap) on the kart tracks. Picking a car picks the tracks.
 - Lap-sim: grip circle, power/traction limits, drag, rolling drag, kart tyre scrub, and hills (slope + crests/dips change grip).
 - Scored out of 1000: 75% time from the green line to the end of the next straight, 25% closeness to the best line. Stars at 450 / 700 / 880. Hints cost 20%.
