@@ -73,6 +73,19 @@ Then open http://localhost:8000
 - Code: `js/engine/together.js` (button, invites, lobby strip, ready helpers). Invite = `players/<uid>_i` in the friend group (`friends.js`). Pop-up in `js/friends-ui.js`. Player entries in game rooms carry `{ name, face, ready }`.
 
 ## Games
+### 🏎️ Apex Hunter (`games/apex-hunter/`)
+- Learn the racing line on real tracks. Pick your car, pick a track, pick a corner, draw your line with a finger.
+- Two cars (`line.js` `CARS`): F1 car (800 kg, 750 kW, downforce, drag) on the race tracks, and E-kart (like a Rotax E10 Mini: 10.5 kW electric, 115 kg with driver, 100 km/h) on the kart tracks. Picking a car picks the tracks.
+- Lap-sim: grip circle, power/traction limits, drag, rolling drag, kart tyre scrub, and hills (slope + crests/dips change grip).
+- Scored out of 1000: 75% time from the green line to the end of the next straight, 25% closeness to the best line. Stars at 450 / 700 / 880. Hints cost 20%.
+- Each corner starts zoomed out on the whole track, then zooms in. Tips after each go. "Drive it!": 3D cockpit with hills.
+- Random mode: 10 corners from the tracks for your car.
+- Race tracks: Silverstone, Monaco, Monza, Spa, Nürburgring, Donington, Brands Hatch, Willow Springs (USA).
+- Kart tracks: Dunkeswell, PFI, Whilton Mill, Shenington, Fulbeck, Clay Pigeon, Buckmore Park, Rissington, Rowrah, Willow Springs Kart Track.
+- `tracks.js` is made offline: centre line from OpenStreetMap (ODbL) and bacinger/f1-circuits (MIT); heights from Mapzen/AWS terrain tiles; best line per car found with the same lap-sim (fastest lap, not just tightest line).
+- Files: `line.js` (cars, lap-sim, score, tips), `render.js` (2D corner + map), `drive.js` (three.js cockpit), `game.js` (screens).
+- Scores, lines and friends boards are per car. Needs `apex-hunter` in the game list in `database.rules.json` (paste the rules into Firebase).
+
 ### ✈️ Sky Pilot (`games/sky-pilot/`)
 3D flight simulator with an easy mode. Built with three.js.
 - Plane detail: pilots you can see through real window openings, painted liveries (registrations, stripes, panel lines, doors, "SUNNY AIR" + sun logo, jet star insignia and 77, "RESCUE" heli), antennas, pitot tubes, exhausts, radial engine cylinders, float rudders, flap fairings, wingtip missiles, ejection seat, rotor hub, searchlight, tail rotor guard.
