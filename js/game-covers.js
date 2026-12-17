@@ -240,7 +240,7 @@ const C = {
 };
 
 // Real snaps from the game (icons/covers/<id>.jpg) win over the drawings.
-const SNAPS = new Set(['bridge-builder', 'sky-pilot', 'kits-karts', 'tank-tantrum', 'mountain-rush', 'junk-stack', 'maths-puzzles']);
+const SNAPS = new Set(['apex-hunter', 'bridge-builder', 'sky-pilot', 'kits-karts', 'tank-tantrum', 'mountain-rush', 'junk-stack', 'maths-puzzles']);
 
 export function gameCover(id) {
   if (SNAPS.has(id)) return `<img class="cover" src="icons/covers/${id}.jpg" alt="" draggable="false">`;

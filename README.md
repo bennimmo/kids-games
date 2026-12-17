@@ -73,6 +73,16 @@ Then open http://localhost:8000
 - Code: `js/engine/together.js` (button, invites, lobby strip, ready helpers). Invite = `players/<uid>_i` in the friend group (`friends.js`). Pop-up in `js/friends-ui.js`. Player entries in game rooms carry `{ name, face, ready }`.
 
 ## Games
+### 🏎️ Apex Hunter (`games/apex-hunter/`)
+- Learn the racing line on real tracks. Pick a track, pick a corner, draw your line with a finger.
+- Scored out of 1000 against the best line (how close + how fast). Stars at 450 / 700 / 880. Hints cost 20%.
+- Tips after each go (apex too early, start wider, use the exit…). Then "Drive it!": 3D cockpit (F1 car or kart) drives your line, then the best line.
+- Random mode: 10 corners from any track (all / race cars / karts).
+- Tracks: Silverstone, Monaco, Monza, Spa, Nürburgring, Donington, Brands Hatch + karts Dunkeswell, PFI, Whilton Mill, Shenington.
+- `tracks.js` is made from OpenStreetMap (ODbL) and bacinger/f1-circuits (MIT): centre line, best line (minimum-curvature, worked out offline), named corners.
+- Files: `line.js` (maths, speed, score, tips), `render.js` (2D corner + map), `drive.js` (three.js cockpit), `game.js` (screens).
+- Friends board per track (sum of best corner scores) and for Random. Needs `apex-hunter` in the game list in `database.rules.json` (paste the rules into Firebase).
+
 ### ✈️ Sky Pilot (`games/sky-pilot/`)
 3D flight simulator with an easy mode. Built with three.js.
 - Plane detail: pilots you can see through real window openings, painted liveries (registrations, stripes, panel lines, doors, "SUNNY AIR" + sun logo, jet star insignia and 77, "RESCUE" heli), antennas, pitot tubes, exhausts, radial engine cylinders, float rudders, flap fairings, wingtip missiles, ejection seat, rotor hub, searchlight, tail rotor guard.
