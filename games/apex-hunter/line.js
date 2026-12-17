@@ -1,23 +1,51 @@
 // Apex Hunter – the maths: corner windows, turning a drawn line into a racing line,
 // speed through the corner, score and tips.
 
+const G = 9.81, RHO = 1.2;
+
+// Car models. Units: kg, W, N, m/s, m².
+//  mu / muB: tyre grip turning / braking.  trac: share of weight on the driven wheels.
+//  Fmax: most push the motor can give.  ClA: downforce, CdA: drag.  crr: rolling drag.
+//  scrub: extra drag while turning (a kart's solid back axle makes its tyres scrub).
 export const CARS = {
-  // vTop m/s, grip(v) in m/s² sideways, brake(v), accel(v)
   f1: {
-    name: 'F1 car', res: 5, vTop: 92, eye: 0.95, wheelbase: 3.6, steerRatio: 11,
-    grip: v => 9.81 * (1.6 + 0.00045 * v * v),
-    brake: v => 9.81 * (1.4 + 0.0006 * v * v),
-    accel: v => Math.min(11, 900 / Math.max(v, 1)) - 0.00098 * v * v,   // engine (power limited) minus drag
+    id: 'f1', name: 'F1 car', icon: '🏎️', blurb: '800 kg · 1000 hp · huge downforce',
+    m: 800, P: 750e3, Fmax: 20000, trac: 0.55, mu: 1.75, muB: 1.6, ClA: 3.2, CdA: 1.3, crr: 0.012, scrub: 0, vTop: 95,
+    res: 5, eye: 0.95, wheelbase: 3.6, steerRatio: 11, gears: true,
   },
   kart: {
-    name: 'Kart', res: 1.5, vTop: 31, eye: 0.72, wheelbase: 1.05, steerRatio: 4,
-    grip: () => 9.81 * 2.0,
-    brake: () => 9.81 * 1.3,
-    accel: v => Math.min(5, 140 / Math.max(v, 1)) - 0.0021 * v * v,
+    // Electric kart like a Rotax E10 Mini: 10.5 kW motor, two batteries, 100 km/h gearing, kart + kid ≈ 115 kg.
+    id: 'kart', name: 'E-kart', icon: '⚡', blurb: 'Electric · 10.5 kW · 115 kg with driver',
+    m: 115, P: 10500, Fmax: 600, trac: 0.58, mu: 1.6, muB: 1.1, ClA: 0, CdA: 0.45, crr: 0.02, scrub: 0.05, vTop: 27.8,
+    res: 1.5, eye: 0.72, wheelbase: 1.05, steerRatio: 4, gears: false,
   },
 };
 
+// What the car can do at speed v on a bend (curvature k) with slope sl (rise/run) and
+// vertical curve kv (+ = dip that squashes the car down, − = crest that makes it light).
+// Returns m/s²: lat = most sideways grip, fwd = speed-up, brk = slow-down (both after cornering).
+export function carLimits(car, v, k = 0, sl = 0, kv = 0) {
+  const cos = 1 / Math.sqrt(1 + sl * sl), sin = sl * cos, v2 = v * v;
+  const N = Math.max(0.05 * G, G * cos + v2 * kv) * car.m + 0.5 * RHO * car.ClA * v2;   // newtons on the tyres
+  const lat = (car.mu * N) / car.m;
+  const aLat = v2 * Math.abs(k), r = Math.min(1, aLat / lat), circ = Math.sqrt(1 - r * r);
+  const drag = (0.5 * RHO * car.CdA * v2 + car.crr * N) / car.m + car.scrub * aLat;
+  let fwd = (Math.min(car.Fmax, car.P / Math.max(v, 1), car.trac * car.mu * N) / car.m) * circ - drag - G * sin;
+  if (v >= car.vTop) fwd = Math.min(fwd, 0);
+  const brk = Math.max(0.5, (car.muB * N / car.m) * circ + drag + G * sin);
+  return { lat, fwd, brk };
+}
+
+// Fastest you can take a bend with curvature k (also on hills).
+export function cornerSpeed(car, k, sl = 0, kv = 0) {
+  const cos = 1 / Math.sqrt(1 + sl * sl);
+  const den = Math.abs(k) - car.mu * kv - (car.mu * RHO * car.ClA) / (2 * car.m);
+  if (den <= 1e-9) return car.vTop;
+  return Math.min(car.vTop, Math.sqrt((car.mu * G * cos) / den));
+}
+
 const wrap = (i, n) => ((i % n) + n) % n;
+const isKT = t => (t.kind || t.car) === 'kart';   // a kart track (small and tight)
 
 // Per-track helpers made once: points, tangents, left normals, curvature.
 export function prepTrack(t) {
@@ -39,7 +67,19 @@ export function prepTrack(t) {
   // smooth curvature a little
   const KS = new Float64Array(n), w = Math.max(1, Math.round(10 / t.step));
   for (let i = 0; i < n; i++) { let s = 0; for (let j = -w; j <= w; j++) s += K[wrap(i + j, n)]; KS[i] = s / (2 * w + 1); }
-  t._prep = { n, X, Y, TX, TY, K: KS };
+  // hills: slope and vertical curve along the track (from t.z, heights in metres)
+  const SL = new Float64Array(n), KV = new Float64Array(n);
+  if (t.z) {
+    const h = Math.max(1, Math.round(10 / t.step));   // measure over ±10 m so small bumps in the map don't count
+    for (let i = 0; i < n; i++) {
+      const za = t.z[wrap(i - h, n)], zb = t.z[wrap(i + h, n)], z0 = t.z[i];
+      SL[i] = (zb - za) / (2 * h * t.step);
+      KV[i] = (za - 2 * z0 + zb) / ((h * t.step) ** 2);
+    }
+    const kw = Math.max(1, Math.round(12 / t.step)), tmp = Float64Array.from(KV);
+    for (let i = 0; i < n; i++) { let s2 = 0; for (let j = -kw; j <= kw; j++) s2 += tmp[wrap(i + j, n)]; KV[i] = s2 / (2 * kw + 1); }
+  }
+  t._prep = { n, X, Y, TX, TY, K: KS, SL, KV };
   return t._prep;
 }
 
@@ -58,13 +98,27 @@ export function at(t, i, u = 0) {
   const l = Math.hypot(tx, ty) || 1;
   return { x: x - (ty / l) * u, y: y + (tx / l) * u, tx: tx / l, ty: ty / l };
 }
+// The same track set up for one car: its best line and lap time.
+export function withCar(t, car) {
+  const b = t._base || t;
+  prepTrack(b);
+  b._cars = b._cars || {};
+  if (!b._cars[car]) {
+    const c = { ...b, car, ideal: (b.ideals && b.ideals[car]) || b.ideal, lap: (b.laps && b.laps[car]) || b.lap, _base: b };
+    delete c._cars; delete c._lap;
+    b._cars[car] = c;
+  }
+  return b._cars[car];
+}
+
 export const idealAt = (t, i) => t.ideal[wrap(Math.round(i), t.pts.length)];
 export const kAt = (t, i) => prepTrack(t).K[wrap(Math.round(i), t.pts.length)];
 
 // The bit of track you draw on: a run-up before the corner and some exit after.
 export function cornerWindow(t, c) {
-  const lead = Math.round((t.car === 'kart' ? 22 : 120) / t.step);
-  const out = Math.round((t.car === 'kart' ? 22 : 110) / t.step);
+  const kt = (t.kind || t.car) === 'kart';
+  const lead = Math.max(4, Math.round((t.car === 'kart' ? (kt ? 22 : 45) : kt ? 50 : 120) / t.step));
+  const out = Math.max(4, Math.round((t.car === 'kart' ? (kt ? 22 : 45) : kt ? 45 : 110) / t.step));
   return { i0: c.a - lead, i1: c.b + out, a: c.a, b: c.b, lead, out };
 }
 
@@ -105,13 +159,13 @@ export function readStroke(t, win, pts) {
     else if (s >= S[S.length - 1]) u[k] = U[U.length - 1];
     else { const f = (s - S[j]) / (S[j + 1] - S[j] || 1); u[k] = U[j] + (U[j + 1] - U[j]) * Math.min(1, Math.max(0, f)); }
   }
-  return { ok: true, u: smoothArr(u, t.car === 'kart' ? 2 : 1.2) };
+  return { ok: true, u: smoothArr(u, isKT(t) ? 2 : 1.2) };
 }
 
 function project(t, win, q, hint) {
   const p = prepTrack(t);
   let lo = win.i0 - 4, hi = win.i1 + 4;
-  if (hint != null) { lo = Math.max(lo, Math.floor(hint) - 4); hi = Math.min(hi, Math.floor(hint) + Math.round((t.car === 'kart' ? 10 : 35) / t.step) + 3); }
+  if (hint != null) { lo = Math.max(lo, Math.floor(hint) - 4); hi = Math.min(hi, Math.floor(hint) + Math.round((isKT(t) ? 10 : 35) / t.step) + 3); }
   let best = null;
   for (let j = lo; j < hi; j++) {
     const a = wrap(j, p.n), b = wrap(j + 1, p.n);
@@ -153,8 +207,9 @@ export function idealOffsets(t, win) {
 // Returns positions, speeds, times along a line given offsets u over i0..i0+len.
 export function drive(t, i0, u, carId = t.car, o = {}) {
   const m = u.length, X = new Float64Array(m), Y = new Float64Array(m);
-  for (let k = 0; k < m; k++) { const p = at(t, i0 + k, u[k]); X[k] = p.x; Y[k] = p.y; }
-  const r = lineSpeed(X, Y, CARS[carId], t.step, { v0: o.v0 });
+  const pr = prepTrack(t), sl = new Float64Array(m), kv = new Float64Array(m);
+  for (let k = 0; k < m; k++) { const p = at(t, i0 + k, u[k]); X[k] = p.x; Y[k] = p.y; const q = wrap(i0 + k, pr.n); sl[k] = pr.SL[q]; kv[k] = pr.KV[q]; }
+  const r = lineSpeed(X, Y, CARS[carId], t.step, { v0: o.v0, sl, kv });
   return { X, Y, ...r };
 }
 
@@ -191,29 +246,24 @@ export function lineSpeed(X, Y, car, step, o = {}) {
   const ds = new Float64Array(m);
   for (let k = 0; k < m; k++) { const b = k + 1 < m ? k + 1 : closed ? 0 : -1; ds[k] = b < 0 ? 0 : Math.hypot(X[b] - X[k], Y[b] - Y[k]); }
   const K = o.K || lineCurv(X, Y, step, closed, car.res);
+  const SL = o.sl || new Float64Array(m), KV = o.kv || new Float64Array(m);
   const vmax = new Float64Array(m);
-  for (let k = 0; k < m; k++) {
-    const kk = Math.max(Math.abs(K[k]), 1e-6);
-    let v = car.vTop;
-    for (let it = 0; it < 6; it++) v = Math.min(car.vTop, Math.sqrt(car.grip(v) / kk));
-    vmax[k] = v;
-  }
-  const left = (v, k) => { const r = (v * v * Math.abs(K[k])) / car.grip(v); return r >= 1 ? 0 : Math.sqrt(1 - r * r); };
+  for (let k = 0; k < m; k++) vmax[k] = cornerSpeed(car, K[k], SL[k], KV[k]);
   const v = new Float64Array(m);
-  const s0 = closed ? vmax.indexOf(Math.min(...vmax)) : 0;
+  let s0 = 0;
+  if (closed) for (let k = 1; k < m; k++) if (vmax[k] < vmax[s0]) s0 = k;
   const n = closed ? m : m - 1;
   const at = j => (closed ? (s0 + j) % m : j);
   v[at(0)] = closed ? vmax[s0] : Math.min(vmax[0], o.v0 ?? vmax[0]);
   for (let j = 0; j < n; j++) {
     const k = at(j), k2 = at(j + 1);
     if (closed && k2 === s0) break;
-    const a = Math.max(0, car.accel(v[k])) * left(v[k], k);
-    v[k2] = Math.min(vmax[k2], Math.sqrt(v[k] * v[k] + 2 * a * ds[k]));
+    const a = carLimits(car, v[k], K[k], SL[k], KV[k]).fwd;
+    v[k2] = Math.min(vmax[k2], Math.sqrt(Math.max(1, v[k] * v[k] + 2 * a * ds[k])));
   }
   for (let j = n; j > 0; j--) {
     const k2 = at(j), k = at(j - 1);
-    if (closed && k2 === s0 && j === n) { /* wrap: v[s0] is the minimum, braking into it */ }
-    const vb = Math.sqrt(v[k2] * v[k2] + 2 * car.brake(v[k2]) * left(v[k2], k2) * ds[k]);
+    const vb = Math.sqrt(v[k2] * v[k2] + 2 * carLimits(car, v[k2], K[k2], SL[k2], KV[k2]).brk * ds[k]);
     if (vb < v[k]) v[k] = vb;
   }
   const T = new Float64Array(m + (closed ? 1 : 0));
@@ -227,7 +277,7 @@ export function lapProfile(t) {
   if (t._lap) return t._lap;
   const p = prepTrack(t), n = p.n, X = new Float64Array(n), Y = new Float64Array(n);
   for (let i = 0; i < n; i++) { const q = at(t, i, t.ideal[i]); X[i] = q.x; Y[i] = q.y; }
-  t._lap = lineSpeed(X, Y, CARS[t.car], t.step, { closed: true });
+  t._lap = lineSpeed(X, Y, CARS[t.car], t.step, { closed: true, sl: p.SL, kv: p.KV });
   return t._lap;
 }
 
@@ -237,14 +287,14 @@ export function nextStraight(t, c) {
   let na = cs[(k + 1) % cs.length].a;
   while (na <= c.b) na += n;
   const len = (na - c.b) * t.step;
-  return { end: na, len, long: len > (t.car === 'kart' ? 80 : 400) };
+  return { end: na, len, long: len > (isKT(t) ? 80 : t.car === 'kart' ? 200 : 400) };
 }
 
 // The bit of lap we time: from just before the window to the end of the straight after it.
 // Your line is blended in from the best line before the window and back to it after,
 // so what counts is how fast you get to the end of the straight (exit speed matters!).
 export function timedSegment(t, c, win, u) {
-  const kart = t.car === 'kart';
+  const kart = isKT(t);
   const bIn = Math.round((kart ? 15 : 60) / t.step), bOut = Math.round((kart ? 15 : 60) / t.step);
   const cap = Math.round((kart ? 120 : 600) / t.step);
   const st = nextStraight(t, c);
@@ -331,7 +381,7 @@ function tips(t, c, win, u, ideal, offMax, score, res) {
   // apex timing: where is your line closest to the inside?
   let uk = mk.apex, uv = -1e9;
   for (let i = c.a - Math.round((mk.apex - c.a) * 0.5); i <= c.b; i++) { const v = sgn * at(i); if (v > uv) { uv = v; uk = i; } }
-  const metres = (uk - mk.apex) * t.step, near = t.car === 'kart' ? 4 : 18;
+  const metres = (uk - mk.apex) * t.step, near = isKT(t) ? 4 : 18;
   const missApex = sgn * ia(mk.apex) - sgn * at(mk.apex);
   if (missApex > W * 0.22) out.push({ w: 6 + missApex, t: 'Get closer to the apex. Clip the kerb on the inside of the corner.' });
   if (metres < -near && uv > W * 0.15) out.push({ w: 5 - metres / near, t: 'You turned in too early, so your apex came too soon. Wait a little longer before you turn.' });
@@ -352,7 +402,7 @@ function tips(t, c, win, u, ideal, offMax, score, res) {
       out.push({ w: 7 + strLoss * 10, t: `Late apex here: the ${Math.round(sp.straight.len / 10) * 10} m straight after this needs a good exit. Turn in later so you can get on the power sooner.` });
     else if (exitLoss > 3 && strLoss > 0.03)
       out.push({ w: 2 + strLoss * 10, t: 'Your exit was slow. Get the car straight sooner so you can go flat out.' });
-    else if (score < 700 && !sp.straight.long && lost > 0.1 && sp.straight.len < (t.car === 'kart' ? 25 : 120))
+    else if (score < 700 && !sp.straight.long && lost > 0.1 && sp.straight.len < (isKT(t) ? 25 : 120))
       out.push({ w: 1, t: 'The next corner comes quickly, so set yourself up for it on the exit.' });
   }
   // wiggles

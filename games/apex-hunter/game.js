@@ -2,7 +2,7 @@
 // Pick a track, zoom into a corner, draw your line, get scored against the best line,
 // then drive it from the cockpit. Random mode mixes corners from every track.
 import { TRACKS } from './tracks.js';
-import { cornerWindow, readStroke, scoreLine, nextStraight, marks as lineMarks, idealOffsets, kmh } from './line.js';
+import { CARS, withCar, cornerWindow, readStroke, scoreLine, nextStraight, marks as lineMarks, idealOffsets, kmh } from './line.js';
 import { makeView, trackView, mixView, drawCorner, drawLine, drawStroke, drawPin, drawTrackMap } from './render.js';
 import { sound } from '../../js/engine/sound.js';
 import { icon } from '../../js/engine/icons.js';
@@ -15,9 +15,21 @@ const RANDOM_COUNT = 10;
 const LOCAL = new URLSearchParams(location.search).get('net') === 'local';
 
 function load() {
-  try { const s = JSON.parse(localStorage.getItem(SAVE_KEY)); if (s && s.best) return { random: 0, muted: false, seen: false, ...s }; } catch (e) { /* new */ }
-  return { best: {}, random: 0, muted: false, seen: false };
+  let s = null;
+  try { s = JSON.parse(localStorage.getItem(SAVE_KEY)); } catch (e) { /* new */ }
+  if (!s || !s.best) return { best: {}, randoms: {}, car: 'f1', muted: false, seen: false };
+  s = { randoms: {}, car: 'f1', muted: false, seen: false, ...s };
+  // older saves had one car per track: "track:corner" -> "car:track:corner"
+  for (const k of Object.keys(s.best)) if (k.split(':').length === 2) {
+    const t = TRACKS.find(x => x.id === k.split(':')[0]);
+    if (t) s.best[`${t.car}:${k}`] = Math.max(s.best[`${t.car}:${k}`] || 0, s.best[k]);
+    delete s.best[k];
+  }
+  if (s.random) { s.randoms.f1 = Math.max(s.randoms.f1 || 0, s.random); delete s.random; }
+  if (!CARS[s.car]) s.car = 'f1';
+  return s;
 }
+const kindOf = t => t.kind || t.car;
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const starsOf = sc => (sc >= 880 ? 3 : sc >= 700 ? 2 : sc >= 450 ? 1 : 0);
 const starText = n => '★'.repeat(n) + '☆'.repeat(3 - n);
@@ -39,8 +51,16 @@ export function mount(stage) {
   const clearScreen = () => { if (cleanupScreen) { cleanupScreen(); cleanupScreen = null; } root.innerHTML = ''; };
   const click = (el, fn) => el && el.addEventListener('click', e => { sound.pop(); fn(e); });
 
-  const trackScore = t => t.corners.reduce((s, c) => s + (save.best[t.id + ':' + c.n] || 0), 0);
-  const trackStars = t => t.corners.reduce((s, c) => s + starsOf(save.best[t.id + ':' + c.n] || 0), 0);
+  // everything is per car: scores, lines and leaderboards
+  const car = () => save.car;
+  const key = (t, c) => `${car()}:${t.id}:${c.n}`;
+  const bestOf = (t, c) => save.best[key(t, c)] || 0;
+  const trackScore = t => t.corners.reduce((s, c) => s + bestOf(t, c), 0);
+  const trackStars = t => t.corners.reduce((s, c) => s + starsOf(bestOf(t, c)), 0);
+  const boardOf = t => (car() === kindOf(t) ? t.id : `${t.id}-${car()}`);
+  const randomBoard = () => (car() === 'f1' ? 'random' : 'random-kart');
+  const lapText = s => (s >= 60 ? `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0')}` : `${s.toFixed(1)}s`);
+  const carChip = () => `<span class="ah-carchip">${CARS[car()].icon} ${CARS[car()].name}</span>`;
 
   function overlay(html, cls = '') {
     const o = document.createElement('div');
@@ -90,11 +110,14 @@ export function mount(stage) {
       <div class="ui-kicker">Apex Hunter</div>
       <h2 class="ui-title">Find the racing line</h2>
       <div class="ui-sub">Draw the fastest way round real corners, then drive it.</div>
+      <div class="ui-label">Your car</div>
+      <div class="ah-cars">${Object.values(CARS).map(c => `<button class="ah-car ${car() === c.id ? 'on' : ''}" data-c="${c.id}"><span class="i">${c.icon}</span><b>${c.name}</b><small>${c.blurb}</small></button>`).join('')}</div>
       <div class="ui-choices ah-modes">
-        <button class="ui-choice" data-m="tracks"><span class="i">🏁</span>Pick a track<small>11 real tracks, every corner</small></button>
-        <button class="ui-choice" data-m="random"><span class="i">🎲</span>Random corners<small>${RANDOM_COUNT} corners. Best: ${save.random || '–'}</small></button>
+        <button class="ui-choice" data-m="tracks"><span class="i">🏁</span>Pick a track<small>${TRACKS.length} real tracks, every corner</small></button>
+        <button class="ui-choice" data-m="random"><span class="i">🎲</span>Random corners<small>${RANDOM_COUNT} corners. Best: ${save.randoms[car()] || '–'}</small></button>
       </div>
       <div class="ui-row"><button class="ui-btn ghost how">❓ How to find the line</button></div>`);
+    o.querySelectorAll('.ah-car').forEach(b => click(b, () => { save.car = b.dataset.c; store(); home(); }));
     click(o.querySelector('[data-m="tracks"]'), () => tracks());
     click(o.querySelector('[data-m="random"]'), () => randomSetup());
     click(o.querySelector('.how'), () => howTo(home));
@@ -130,16 +153,17 @@ export function mount(stage) {
   let filter = 'all';
   function tracks() {
     clearScreen();
-    const list = TRACKS.filter(t => filter === 'all' || (filter === 'kart' ? t.car === 'kart' : t.car !== 'kart'));
+    const list = TRACKS.filter(t => filter === 'all' || (filter === 'kart' ? kindOf(t) === 'kart' : kindOf(t) !== 'kart'));
     const o = overlay(`
       <div class="ui-kicker">Apex Hunter</div>
       <h2 class="ui-title">Pick a track</h2>
-      <div class="ui-seg ah-filter">${[['all', 'All'], ['f1', 'Racing cars'], ['kart', 'Karts']].map(([k, l]) => `<button data-f="${k}" class="${filter === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+      <div class="ui-sub">Driving: ${carChip()}</div>
+      <div class="ui-seg ah-filter">${[['all', 'All'], ['f1', 'Race tracks'], ['kart', 'Kart tracks']].map(([k, l]) => `<button data-f="${k}" class="${filter === k ? 'on' : ''}">${l}</button>`).join('')}</div>
       <div class="ah-tracks">${list.map(t => `
         <button class="ah-track" data-t="${t.id}">
           <canvas></canvas>
           <b>${t.flag} ${esc(t.name)}</b>
-          <small>${t.car === 'kart' ? 'Kart track' : 'Race track'} · ${t.corners.length} corners</small>
+          <small>${kindOf(t) === 'kart' ? 'Kart track' : 'Race track'} · ${t.corners.length} corners · best lap ${lapText(withCar(t, car()).lap)}</small>
           <span class="ah-st">★ ${trackStars(t)}/${t.corners.length * 3}</span>
         </button>`).join('')}</div>
       <div class="ui-row ah-foot"><button class="ui-btn ghost back">${icon('back')} Back</button></div>`, 'wide');
@@ -163,10 +187,11 @@ export function mount(stage) {
       <div class="ui-kicker">${t.flag} ${esc(t.place)}</div>
       <h2 class="ui-title">${esc(t.name)}</h2>
       <div class="ui-sub">${esc(t.blurb)}</div>
+      <div class="ah-lapline">${carChip()} Computer's best lap: <b>${lapText(withCar(t, car()).lap)}</b>${t.z ? ` · Hills: ${Math.round(Math.max(...t.z) - Math.min(...t.z))} m up and down` : ''}</div>
       <div class="ah-tp">
         <div class="ah-map"><canvas></canvas></div>
         <div class="ah-corners">${t.corners.map(c => {
-          const sc = save.best[t.id + ':' + c.n] || 0;
+          const sc = bestOf(t, c);
           return `<button class="ah-corner" data-n="${c.n}"><span class="num">${c.n}</span><span class="nm"><b>${esc(c.name)}</b><small>${c.type} · ${c.dir}</small></span><span class="sc">${sc ? `<i>${starText(starsOf(sc))}</i>${sc}` : '<i class="new">Try it</i>'}</span></button>`;
         }).join('')}</div>
       </div>
@@ -180,7 +205,7 @@ export function mount(stage) {
       const W = cv.clientWidth, H = cv.clientHeight;
       if (!W) return;
       cv.width = W * dpr; cv.height = H * dpr;
-      spots = drawTrackMap(cv.getContext('2d'), t, W, H, dpr, { numbers: true, r: W < 360 ? 12 : 15, stars: c => starsOf(save.best[t.id + ':' + c.n] || 0), lw: 7 });
+      spots = drawTrackMap(cv.getContext('2d'), t, W, H, dpr, { numbers: true, r: W < 360 ? 12 : 15, stars: c => starsOf(bestOf(t, c)), lw: 7 });
     };
     requestAnimationFrame(drawMap);
     const ro = new ResizeObserver(drawMap); ro.observe(cv);
@@ -188,11 +213,11 @@ export function mount(stage) {
     cv.addEventListener('click', e => {
       const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
       const hit = spots.find(s => Math.hypot(s.x - x, s.y - y) < s.r + 8);
-      if (hit) { sound.pop(); play({ mode: 'track', t, c: hit.c }); }
+      if (hit) { sound.pop(); play({ mode: 'track', t: withCar(t, car()), c: hit.c }); }
     });
-    o.querySelectorAll('.ah-corner').forEach(b => click(b, () => play({ mode: 'track', t, c: t.corners.find(c => c.n === +b.dataset.n) })));
+    o.querySelectorAll('.ah-corner').forEach(b => click(b, () => play({ mode: 'track', t: withCar(t, car()), c: t.corners.find(c => c.n === +b.dataset.n) })));
     click(o.querySelector('.back'), tracks);
-    fillBoard(o.querySelector('.ah-lb'), t.id);
+    fillBoard(o.querySelector('.ah-lb'), boardOf(t));
   }
 
   // ------------------------------------------------------------ random
@@ -202,8 +227,8 @@ export function mount(stage) {
     const o = overlay(`
       <div class="ui-kicker">Random corners</div>
       <h2 class="ui-title">${RANDOM_COUNT} corners, any track</h2>
-      <div class="ui-sub">Score up to 1000 per corner. Can you beat ${save.random || 'your first go'}?</div>
-      <div class="ui-seg ah-pool">${[['all', 'All tracks'], ['f1', 'Racing cars'], ['kart', 'Karts']].map(([k, l]) => `<button data-p="${k}" class="${randomPool === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+      <div class="ui-sub">${carChip()} Score up to 1000 per corner. Can you beat ${save.randoms[car()] || 'your first go'}?</div>
+      <div class="ui-seg ah-pool">${[['all', 'All tracks'], ['f1', 'Race tracks'], ['kart', 'Kart tracks']].map(([k, l]) => `<button data-p="${k}" class="${randomPool === k ? 'on' : ''}">${l}</button>`).join('')}</div>
       <div class="ui-label">You and your friends</div>
       <div class="ah-lb"></div>
       <div class="ui-row ah-foot"><button class="ui-btn ghost back">${icon('back')} Back</button><button class="ui-btn primary go">🎲 Go!</button></div>`);
@@ -211,31 +236,31 @@ export function mount(stage) {
     click(o.querySelector('.back'), home);
     click(o.querySelector('.go'), () => {
       const all = [];
-      for (const t of TRACKS) if (randomPool === 'all' || (randomPool === 'kart') === (t.car === 'kart')) for (const c of t.corners) all.push({ t, c });
+      for (const t0 of TRACKS) if (randomPool === 'all' || (randomPool === 'kart') === (kindOf(t0) === 'kart')) { const t = withCar(t0, car()); for (const c of t.corners) all.push({ t, c }); }
       const run = { list: shuffle(all).slice(0, RANDOM_COUNT), i: 0, scores: [] };
       play({ mode: 'random', run, t: run.list[0].t, c: run.list[0].c });
     });
-    fillBoard(o.querySelector('.ah-lb'), 'random');
+    fillBoard(o.querySelector('.ah-lb'), randomBoard());
   }
 
   function randomEnd(run) {
     clearScreen();
     const total = run.scores.reduce((s, x) => s + x.score, 0);
-    const best = total > (save.random || 0);
-    if (best) { save.random = total; store(); }
-    submitBest('random', total);
+    const best = total > (save.randoms[car()] || 0);
+    if (best) { save.randoms[car()] = total; store(); }
+    submitBest(randomBoard(), total);
     if (best) sound.win();
     const o = overlay(`
       <div class="ui-kicker">Random corners</div>
       <h2 class="ui-title">${total} <small>/ ${RANDOM_COUNT * 1000}</small></h2>
-      <div class="ui-sub">${best ? '🏆 New best score!' : `Your best: ${save.random}`}</div>
+      <div class="ui-sub">${best ? '🏆 New best score!' : `Your best: ${save.randoms[car()]}`} · ${carChip()}</div>
       <div class="ah-sum">${run.scores.map(x => `<div><span>${x.t.flag} ${esc(x.t.name)}</span><b>${esc(x.c.name)}</b><i>${starText(starsOf(x.score))}</i><em>${x.score}</em></div>`).join('')}</div>
       <div class="ui-label">You and your friends</div>
       <div class="ah-lb"></div>
       <div class="ui-row ah-foot"><button class="ui-btn ghost back">${icon('back')} Menu</button><button class="ui-btn primary again">🎲 Play again</button></div>`);
     click(o.querySelector('.back'), home);
     click(o.querySelector('.again'), randomSetup);
-    setTimeout(() => fillBoard(o.querySelector('.ah-lb'), 'random'), 600);
+    setTimeout(() => fillBoard(o.querySelector('.ah-lb'), randomBoard()), 600);
   }
 
   // ------------------------------------------------------------ play a corner
@@ -252,7 +277,7 @@ export function mount(stage) {
       <canvas class="ah-cv"></canvas>
       <div class="ah-top">
         <button class="ui-hud-btn ah-back" aria-label="Back">${icon('back')}</button>
-        <div class="ah-title"><small>${t.flag} ${esc(t.name)} · Turn ${c.n} ${prog}</small><b>${esc(c.name)}</b><span>${c.type} · ${c.dir === 'left' ? '↰ left' : '↱ right'}${nextStraight(t, c).long ? ' · <em class="ah-long">long straight next!</em>' : ''}</span></div>
+        <div class="ah-title"><small>${CARS[t.car].icon} ${t.flag} ${esc(t.name)} · Turn ${c.n} ${prog}</small><b>${esc(c.name)}</b><span>${c.type} · ${c.dir === 'left' ? '↰ left' : '↱ right'}${nextStraight(t, c).long ? ' · <em class="ah-long">long straight next!</em>' : ''}</span></div>
         <canvas class="ah-mini"></canvas>
       </div>
       <div class="ah-msg">Draw your line from the <b class="g">green line</b> to the <b>🏁 flag</b></div>
@@ -366,12 +391,12 @@ export function mount(stage) {
     function confirmQuit() { return !g.run.scores.length || window.confirm('Stop this random run?'); }
 
     function showResult() {
-      const key = t.id + ':' + c.n;
-      const prev = save.best[key] || 0;
+      const k = key(t, c);
+      const prev = save.best[k] || 0;
       const newBest = g.mode === 'track' && result.score > prev;
       if (g.mode === 'track' && newBest) {
-        save.best[key] = result.score; store();
-        submitBest(t.id, trackScore(t));
+        save.best[k] = result.score; store();
+        submitBest(boardOf(t), trackScore(t));
       }
       if (g.mode === 'random') g.run.scores.push({ t, c, score: result.score });
       result.stars >= 2 ? sound.win() : sound.pop();

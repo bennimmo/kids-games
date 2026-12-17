@@ -1,6 +1,6 @@
 // Apex Hunter – drive the corner from the cockpit (three.js).
 import * as THREE from '../../js/vendor/three.module.min.js';
-import { prepTrack, at, drive as runLine, CARS, kmh, idealAt, smoothArr } from './line.js';
+import { prepTrack, at, drive as runLine, CARS, carLimits, lapProfile, kmh, idealAt, smoothArr } from './line.js';
 import { audioCtx } from '../../js/engine/sound.js';
 
 const wrap = (i, n) => ((i % n) + n) % n;
@@ -30,7 +30,7 @@ function canvasTex(w, h, draw, repeat = true) {
 }
 
 export function createDrive(host, t, win, lines, opts = {}) {
-  const car = CARS[t.car], kart = t.car === 'kart', street = t.id === 'monaco';
+  const car = CARS[t.car], kart = t.car === 'kart', ktrack = (t.kind || t.car) === 'kart', street = t.id === 'monaco';
   const p = prepTrack(t), n = p.n, W = t.width;
   const root = document.createElement('div');
   root.className = 'ah-drive';
@@ -51,7 +51,7 @@ export function createDrive(host, t, win, lines, opts = {}) {
     gr.addColorStop(0, '#2f74c8'); gr.addColorStop(0.55, '#8ec2ee'); gr.addColorStop(1, '#' + horizon.getHexString());
     g.fillStyle = gr; g.fillRect(0, 0, w, h);
   }, false);
-  scene.fog = new THREE.Fog(horizon, kart ? 120 : 380, kart ? 420 : 1500);
+  scene.fog = new THREE.Fog(horizon, ktrack ? 120 : 380, ktrack ? 420 : 1500);
   const cam = new THREE.PerspectiveCamera(kart ? 74 : 68, 1, 0.2, 3000);
   scene.add(new THREE.HemisphereLight(0xdfefff, 0x4a6b2a, 1.1));
   const sun = new THREE.DirectionalLight(0xfff3dd, 1.6); sun.position.set(300, 500, 200); scene.add(sun);
@@ -59,14 +59,27 @@ export function createDrive(host, t, win, lines, opts = {}) {
 
   // world: x = track x, z = -track y
   const V = (x, y, h = 0) => new THREE.Vector3(x, h, -y);
-  const ext = Math.round((kart ? 160 : 700) / t.step);
+  // hills: height of the track (metres) relative to the middle of the corner
+  const zMid = t.z ? t.z[wrap(Math.round((win.i0 + win.i1) / 2), n)] : 0;
+  const zAt = i => { if (!t.z) return 0; const a = Math.floor(i), f = i - a; return lerp(t.z[wrap(a, n)], t.z[wrap(a + 1, n)], f) - zMid; };
+  // ground height anywhere: follow the nearest bit of track, sinking a little further away
+  const zPts = [];
+  for (let i = 0; i < n; i += 3) zPts.push([p.X[i], p.Y[i], t.z ? t.z[i] - zMid : 0]);
+  // (near the track it stays under the lowest bit of road close by, so it never covers the road)
+  const RG = ktrack ? 30 : 90;
+  const groundAt = (x, y) => {
+    let d = 1e18, h = 0, lo = 1e9;
+    for (const [a, b, z] of zPts) { const q = (a - x) ** 2 + (b - y) ** 2; if (q < d) { d = q; h = z; } if (q < RG * RG && z < lo) lo = z; }
+    return Math.min(h, lo) - 0.7 - Math.min(6, Math.sqrt(d) * 0.01);
+  };
+  const ext = Math.round((ktrack ? 160 : 700) / t.step);
   const j0 = win.i0 - ext, j1 = win.i1 + ext;
 
   // corner mask (for gravel, kerbs and walls)
-  const thr = kart ? 1 / 30 : 1 / 180;
+  const thr = ktrack ? 1 / 30 : 1 / 180;
   const mask = new Float64Array(j1 - j0 + 1), side = new Float64Array(j1 - j0 + 1);
   for (let i = j0; i <= j1; i++) { const k = p.K[wrap(i, n)]; mask[i - j0] = Math.abs(k) > thr ? 1 : 0; side[i - j0] = Math.sign(k); }
-  const g = Math.round((kart ? 5 : 40) / t.step);
+  const g = Math.round((ktrack ? 5 : 40) / t.step);
   const maskW = new Float64Array(mask.length), sideW = new Float64Array(mask.length);
   for (let k = 0; k < mask.length; k++) { let m = 0, s = 0; for (let j = -g; j <= g; j++) { const q = k + j; if (q < 0 || q >= mask.length) continue; if (mask[q] > m) { m = mask[q]; s = side[q]; } } maskW[k] = m; sideW[k] = s; }
   const maskS = smoothArr(maskW, Math.max(1, g / 3));
@@ -84,7 +97,8 @@ export function createDrive(host, t, win, lines, opts = {}) {
       const A = at(t, i, uA(i)), B = at(t, i, uB(i));
       if (prev) dist += Math.hypot(A.x - prev.x, A.y - prev.y);
       prev = A;
-      pos.push(A.x, h, -A.y, B.x, hB == null ? h : hB, -B.y);
+      const zz = zAt(i);
+      pos.push(A.x, h + zz, -A.y, B.x, (hB == null ? h : hB) + zz, -B.y);
       uv.push(0, dist / vRep, uS, dist / vRep);
       const q = (i - a) * 2;
       if (i > a) idx.push(q - 2, q - 1, q, q - 1, q + 1, q);
@@ -104,7 +118,8 @@ export function createDrive(host, t, win, lines, opts = {}) {
       const A = at(t, i, uF(i));
       if (prev) dist += Math.hypot(A.x - prev.x, A.y - prev.y);
       prev = A;
-      pos.push(A.x, -0.7, -A.y, A.x, hgt, -A.y);
+      const zz = zAt(i);
+      pos.push(A.x, zz - 1.5, -A.y, A.x, zz + hgt, -A.y);
       uv.push(dist / vRep, 0, dist / vRep, 1);
       const q = (i - a) * 2;
       if (i > a) idx.push(q - 2, q, q - 1, q - 1, q, q + 1);
@@ -137,26 +152,36 @@ export function createDrive(host, t, win, lines, opts = {}) {
   }));
   const kerbT = keep(canvasTex(16, 64, (g2, w, h) => { g2.fillStyle = '#f4f4f4'; g2.fillRect(0, 0, w, h); g2.fillStyle = '#e53935'; g2.fillRect(0, 0, w, h / 2); }));
   const wallT = keep(canvasTex(128, 32, (g2, w, h) => {
-    if (kart) { for (let i = 0; i < 8; i++) { g2.fillStyle = i % 2 ? '#f5f5f5' : '#1c1c1c'; g2.fillRect(i * 16, 0, 16, h); } g2.fillStyle = 'rgba(0,0,0,.25)'; g2.fillRect(0, h * 0.5, w, 2); }
+    if (ktrack) { for (let i = 0; i < 8; i++) { g2.fillStyle = i % 2 ? '#f5f5f5' : '#1c1c1c'; g2.fillRect(i * 16, 0, 16, h); } g2.fillStyle = 'rgba(0,0,0,.25)'; g2.fillRect(0, h * 0.5, w, 2); }
     else if (street) { g2.fillStyle = '#c62828'; g2.fillRect(0, 0, w, h); g2.fillStyle = '#fafafa'; g2.fillRect(0, h * 0.45, w, h * 0.55); g2.fillStyle = '#90a4ae'; g2.fillRect(0, h * 0.75, w, 3); }
     else { g2.fillStyle = '#1565c0'; g2.fillRect(0, 0, w, h); g2.fillStyle = '#fff'; g2.font = 'bold 15px sans-serif'; g2.fillText('APEX HUNTER', 10, 22); }
   }));
 
   const mat = (o) => keep(new THREE.MeshLambertMaterial(o));
   // ground
-  const ground = new THREE.Mesh(keep(new THREE.PlaneGeometry(9000, 9000, 60, 60)), mat({ map: grassT }));
-  ground.rotation.x = -Math.PI / 2; ground.position.y = -0.7;
-  const c0 = at(t, (win.i0 + win.i1) / 2);
-  ground.position.x = c0.x; ground.position.z = -c0.y;
-  scene.add(ground);
+  {
+    // ground that goes up and down with the hills
+    const c0 = at(t, (win.i0 + win.i1) / 2), half = ktrack ? 600 : 2200, N = ktrack ? 90 : 110;
+    const geo = keep(new THREE.PlaneGeometry(half * 2, half * 2, N, N));
+    geo.rotateX(-Math.PI / 2);
+    const pa = geo.attributes.position;
+    for (let q = 0; q < pa.count; q++) {
+      const x = pa.getX(q) + c0.x, y = -(pa.getZ(q) - c0.y);
+      pa.setXYZ(q, x, groundAt(x, y), -y);
+    }
+    geo.computeVertexNormals();
+    const uvs = geo.attributes.uv; for (let q = 0; q < uvs.count; q++) uvs.setXY(q, uvs.getX(q) * half / 20, uvs.getY(q) * half / 20);
+    const gT = grassT.clone(); gT.needsUpdate = true; gT.repeat.set(1, 1); keep(gT);
+    scene.add(new THREE.Mesh(geo, mat({ map: gT })));
+  }
 
-  const kerbW = kart ? 0.9 : 1.4, gravel = kart ? 4 : 18;
+  const kerbW = ktrack ? 0.9 : 1.4, gravel = ktrack ? 4 : 18;
   const edge = W / 2;
   // grass verge next to the track (finely made, so it never pokes through the road)
   {
     const vT = grassT.clone(); vT.needsUpdate = true; vT.repeat.set(1, 1); keep(vT);
     const vMat = mat({ map: vT });
-    const vw = kart ? 30 : 90;
+    const vw = ktrack ? 4 : 12;   // narrow: the hilly ground below does the rest (a wide strip could cover a lower bit of track)
     ribbon(j0, j1, () => edge + vw, () => edge - 1, -0.05, vMat, 12, null, vw / 12);
     ribbon(j0, j1, () => -edge + 1, () => -edge - vw, -0.05, vMat, 12, null, vw / 12);
   }
@@ -182,18 +207,18 @@ export function createDrive(host, t, win, lines, opts = {}) {
       if (on && a == null) a = i;
       if (!on && a != null) {
         if (i - 1 - a > 1) {
-          ribbon(a, i - 1, () => edge + kerbW, () => edge, 0.03, kMat, kart ? 2.4 : 6, 0.03);
-          ribbon(a, i - 1, () => -edge, () => -edge - kerbW, 0.03, kMat, kart ? 2.4 : 6, 0.03);
+          ribbon(a, i - 1, () => edge + kerbW, () => edge, 0.03, kMat, ktrack ? 2.4 : 6, 0.03);
+          ribbon(a, i - 1, () => -edge, () => -edge - kerbW, 0.03, kMat, ktrack ? 2.4 : 6, 0.03);
         }
         a = null;
       }
     }
   }
   // walls / barriers
-  const wallD = i => (street ? 1.5 : kart ? 4.5 + M(i) * 3 : 16 + M(i) * gravel);
+  const wallD = i => (street ? 1.5 : ktrack ? 4.5 + M(i) * 3 : 16 + M(i) * gravel);
   const wMat = mat({ map: wallT, side: THREE.DoubleSide });
-  wall(j0, j1, i => edge + kerbW + (SG(i) < 0 ? wallD(i) : (street ? 1.5 : kart ? 4.5 : 16)), kart ? 0.7 : 1.1, wMat, kart ? 4 : 12);
-  wall(j0, j1, i => -(edge + kerbW + (SG(i) > 0 ? wallD(i) : (street ? 1.5 : kart ? 4.5 : 16))), kart ? 0.7 : 1.1, wMat, kart ? 4 : 12);
+  wall(j0, j1, i => edge + kerbW + (SG(i) < 0 ? wallD(i) : (street ? 1.5 : ktrack ? 4.5 : 16)), ktrack ? 0.7 : 1.1, wMat, ktrack ? 4 : 12);
+  wall(j0, j1, i => -(edge + kerbW + (SG(i) > 0 ? wallD(i) : (street ? 1.5 : ktrack ? 4.5 : 16))), ktrack ? 0.7 : 1.1, wMat, ktrack ? 4 : 12);
 
   // painted lines (yours and the best one)
   const lineGroup = new THREE.Group(); scene.add(lineGroup);
@@ -209,7 +234,7 @@ export function createDrive(host, t, win, lines, opts = {}) {
   for (let i = j0; i <= j1; i += 3) { const k = wrap(i, n); cs.push([p.X[k], p.Y[k]]); }
   let bx0 = 1e9, bx1 = -1e9, by0 = 1e9, by1 = -1e9;
   for (const [x, y] of cs) { bx0 = Math.min(bx0, x); bx1 = Math.max(bx1, x); by0 = Math.min(by0, y); by1 = Math.max(by1, y); }
-  const spread = kart ? 60 : 260;
+  const spread = ktrack ? 60 : 260;
   bx0 -= spread; bx1 += spread; by0 -= spread; by1 += spread;
   const near = (x, y) => { let d = 1e18; for (const [a, b] of cs) { const q = (a - x) ** 2 + (b - y) ** 2; if (q < d) d = q; } return Math.sqrt(d); };
   const dummy = new THREE.Object3D();
@@ -222,21 +247,22 @@ export function createDrive(host, t, win, lines, opts = {}) {
       const x = bx0 + R() * (bx1 - bx0), y = by0 + R() * (by1 - by0), d = near(x, y);
       if (d < edge + 7) continue;
       const sx = 10 + R() * 18, sz = 10 + R() * 18, sy = 8 + R() * (d < 60 ? 30 : 18);
-      dummy.position.set(x, sy / 2, -y); dummy.scale.set(sx, sy, sz); dummy.rotation.y = R() * 3; dummy.updateMatrix();
+      dummy.position.set(x, groundAt(x, y) + sy / 2, -y); dummy.scale.set(sx, sy, sz); dummy.rotation.y = R() * 3; dummy.updateMatrix();
       inst.setMatrixAt(q, dummy.matrix); inst.setColorAt(q, new THREE.Color(cols[Math.floor(R() * cols.length)])); q++;
     }
     inst.count = q; scene.add(inst);
   } else {
-    const N = kart ? 160 : 420;
+    const N = ktrack ? 160 : 420;
     const trunk = new THREE.InstancedMesh(keep(new THREE.CylinderGeometry(0.25, 0.35, 1, 6)), mat({ color: 0x6d4c41 }), N);
     const crown = new THREE.InstancedMesh(keep(new THREE.ConeGeometry(1, 1, 7)), mat({ color: 0xffffff }), N);
     let q = 0;
     for (let tries = 0; tries < 6000 && q < N; tries++) {
       const x = bx0 + R() * (bx1 - bx0), y = by0 + R() * (by1 - by0), d = near(x, y);
-      if (d < edge + (kart ? 10 : 45)) continue;
-      const h = (kart ? 5 : 9) + R() * (kart ? 5 : 10), r = h * (0.28 + R() * 0.12);
-      dummy.position.set(x, h * 0.2, -y); dummy.scale.set(1, h * 0.4, 1); dummy.rotation.set(0, 0, 0); dummy.updateMatrix(); trunk.setMatrixAt(q, dummy.matrix);
-      dummy.position.set(x, h * 0.62, -y); dummy.scale.set(r, h * 0.8, r); dummy.updateMatrix(); crown.setMatrixAt(q, dummy.matrix);
+      if (d < edge + (ktrack ? 10 : 45)) continue;
+      const h = (ktrack ? 5 : 9) + R() * (ktrack ? 5 : 10), r = h * (0.28 + R() * 0.12);
+      const gz = groundAt(x, y);
+      dummy.position.set(x, gz + h * 0.2, -y); dummy.scale.set(1, h * 0.4, 1); dummy.rotation.set(0, 0, 0); dummy.updateMatrix(); trunk.setMatrixAt(q, dummy.matrix);
+      dummy.position.set(x, gz + h * 0.62, -y); dummy.scale.set(r, h * 0.8, r); dummy.updateMatrix(); crown.setMatrixAt(q, dummy.matrix);
       crown.setColorAt(q, new THREE.Color().setHSL(0.27 + R() * 0.08, 0.5, 0.22 + R() * 0.12));
       q++;
     }
@@ -252,19 +278,19 @@ export function createDrive(host, t, win, lines, opts = {}) {
     crowd.repeat.set(4, 2);
     const standMat = mat({ map: crowd });
     const roofMat = mat({ color: 0xeceff1 });
-    const spots = [win.a + Math.round((win.b - win.a) * 0.5), win.i0 - Math.round((kart ? 10 : 60) / t.step)];
+    const spots = [win.a + Math.round((win.b - win.a) * 0.5), win.i0 - Math.round((ktrack ? 10 : 60) / t.step)];
     for (const i of spots) {
-      const sg = -SG(i) || 1, dd = edge + kerbW + (street ? 4 : kart ? 9 : 30 + gravel * M(i));
+      const sg = -SG(i) || 1, dd = edge + kerbW + (street ? 4 : ktrack ? 9 : 30 + gravel * M(i));
       const q = at(t, i, sg * dd);
-      const len = kart ? 14 : 50, dep = kart ? 5 : 14, hgt = kart ? 4 : 12;
+      const len = ktrack ? 14 : 50, dep = ktrack ? 5 : 14, hgt = ktrack ? 4 : 12;
       const geo = keep(new THREE.BoxGeometry(len, hgt, dep));
       const st = new THREE.Mesh(geo, standMat);
       const ang = Math.atan2(q.ty, q.tx);
-      st.position.set(q.x - q.ty * sg * dep / 2, hgt / 2, -(q.y + q.tx * sg * dep / 2));
+      st.position.set(q.x - q.ty * sg * dep / 2, zAt(i) + hgt / 2, -(q.y + q.tx * sg * dep / 2));
       st.rotation.y = ang;
       scene.add(st);
       const roof = new THREE.Mesh(keep(new THREE.BoxGeometry(len + 2, 0.5, dep + 3)), roofMat);
-      roof.position.copy(st.position); roof.position.y = hgt + 3; roof.rotation.y = ang;
+      roof.position.copy(st.position); roof.position.y = zAt(i) + hgt + 3; roof.rotation.y = ang;
       scene.add(roof);
     }
   }
@@ -273,7 +299,7 @@ export function createDrive(host, t, win, lines, opts = {}) {
   const runs = {};
   for (const key of Object.keys(lines)) {
     const L = fullLine(t, win, lines[key]);
-    const d = runLine(t, L.i0, L.u);
+    const lp = lapProfile(t), d = runLine(t, L.i0, L.u, t.car, { v0: lp.v[wrap(L.i0, n)] });
     runs[key] = { ...L, ...d, key };
   }
   // braking boards: before the first big slow-down on the best line
@@ -292,7 +318,7 @@ export function createDrive(host, t, win, lines, opts = {}) {
           const i = b.i0 + q, sg = SG(b.i0 + k) || 1;
           const pt = at(t, i, sg * (edge + kerbW + 3));
           const board = new THREE.Mesh(keep(new THREE.PlaneGeometry(1.6, 1.6)), boardMat(marks[mi]));
-          board.position.set(pt.x, 1.6, -pt.y);
+          board.position.set(pt.x, zAt(i) + 1.6, -pt.y);
           board.rotation.y = Math.atan2(-pt.tx, pt.ty);
           board.material.side = THREE.DoubleSide;
           scene.add(board);
@@ -310,7 +336,8 @@ export function createDrive(host, t, win, lines, opts = {}) {
     if (opts.muted && opts.muted()) return;
     const ac = audioCtx(); if (!ac) return;
     const o1 = ac.createOscillator(), o2 = ac.createOscillator(), f = ac.createBiquadFilter(), gN = ac.createGain();
-    o1.type = 'sawtooth'; o2.type = 'square';
+    const electric = car.id === 'kart';
+    o1.type = electric ? 'triangle' : 'sawtooth'; o2.type = electric ? 'sine' : 'square';
     f.type = 'lowpass'; f.frequency.value = 900; f.Q.value = 2;
     gN.gain.value = 0.0001;
     o1.connect(f); o2.connect(f); f.connect(gN).connect(ac.destination);
@@ -381,12 +408,13 @@ export function createDrive(host, t, win, lines, opts = {}) {
       S.lat = lerp(S.lat, v * v * kap, 0.15);
       const accel = (run.v[Math.min(k + 1, run.v.length - 1)] - run.v[k]) / Math.max(1e-3, run.T[Math.min(k + 1, run.T.length - 1)] - run.T[k]);
       S.thr = lerp(S.thr, accel > 0.5 ? 1 : accel > -0.5 ? 0.4 : 0, 0.25);
-      S.brk = lerp(S.brk, accel < -2 ? clamp(-accel / car.brake(v), 0, 1) : 0, 0.3);
+      S.brk = lerp(S.brk, accel < -2 ? clamp(-accel / carLimits(car, v).brk, 0, 1) : 0, 0.3);
       S.speed = v; S.gear = gearOf(v);
       S.steer = lerp(S.steer, clamp(Math.atan(car.wheelbase * kap) * car.steerRatio, -2.6, 2.6), 0.25);
       const shake = (v / car.vTop) * (kart ? 0.02 : 0.012);
-      cam.position.set(P.x + (Math.random() - 0.5) * shake, car.eye + (Math.random() - 0.5) * shake, -P.y);
-      cam.lookAt(A.x, car.eye * 0.82 - S.brk * 0.15, -A.y);
+      const zc = zAt(run.i0 + k + f), za = zAt(run.i0 + kk);
+      cam.position.set(P.x + (Math.random() - 0.5) * shake, zc + car.eye + (Math.random() - 0.5) * shake, -P.y);
+      cam.lookAt(A.x, za + car.eye * 0.82 - S.brk * 0.15, -A.y);
       cam.rotateZ(clamp(-S.lat / 9.81 * 0.02, -0.08, 0.08));
       // teaching marks
       if (opts.marks) {
@@ -396,7 +424,7 @@ export function createDrive(host, t, win, lines, opts = {}) {
         }
       }
       if (snd) {
-        const rpm = rpmOf(v), fr = kart ? rpm / 60 : rpm / 60 * 1.5;
+        const rpm = rpmOf(v), fr = car.id === 'kart' ? 160 + (v / car.vTop) * 1500 : rpm / 60 * 1.5;   // e-kart: electric whine
         snd.o1.frequency.setTargetAtTime(fr, snd.ac.currentTime, 0.03);
         snd.o2.frequency.setTargetAtTime(fr * 0.5, snd.ac.currentTime, 0.03);
         snd.f.frequency.setTargetAtTime(600 + S.thr * 1600, snd.ac.currentTime, 0.05);

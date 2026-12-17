@@ -63,7 +63,7 @@ function offsetPath(ctx, t, i0, i1, u, step = 1) {
 
 // Draw the corner. o: { dpr, W, H, view, dim }
 export function drawCorner(ctx, t, win, o) {
-  const { dpr, W, H, view } = o, p = prepTrack(t), n = p.n, w = t.width, kart = t.car === 'kart';
+  const { dpr, W, H, view } = o, p = prepTrack(t), n = p.n, w = t.width, kart = (t.kind || t.car) === 'kart';
   const street = t.id === 'monaco';
   const ext = Math.round(win.lead * 0.9);
   const j0 = o.all ? win.i1 + ext - n - 2 : win.i0 - ext, j1 = win.i1 + ext;

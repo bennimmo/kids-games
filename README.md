@@ -74,14 +74,17 @@ Then open http://localhost:8000
 
 ## Games
 ### 🏎️ Apex Hunter (`games/apex-hunter/`)
-- Learn the racing line on real tracks. Pick a track, pick a corner, draw your line with a finger.
-- Scored out of 1000 against the best line (how close + how fast). Stars at 450 / 700 / 880. Hints cost 20%.
-- Tips after each go (apex too early, start wider, use the exit…). Then "Drive it!": 3D cockpit (F1 car or kart) drives your line, then the best line.
-- Random mode: 10 corners from any track (all / race cars / karts).
-- Tracks: Silverstone, Monaco, Monza, Spa, Nürburgring, Donington, Brands Hatch + karts Dunkeswell, PFI, Whilton Mill, Shenington.
-- `tracks.js` is made from OpenStreetMap (ODbL) and bacinger/f1-circuits (MIT): centre line, best line (minimum-curvature, worked out offline), named corners.
-- Files: `line.js` (maths, speed, score, tips), `render.js` (2D corner + map), `drive.js` (three.js cockpit), `game.js` (screens).
-- Friends board per track (sum of best corner scores) and for Random. Needs `apex-hunter` in the game list in `database.rules.json` (paste the rules into Firebase).
+- Learn the racing line on real tracks. Pick your car, pick a track, pick a corner, draw your line with a finger.
+- Two cars (`line.js` `CARS`): F1 car (800 kg, 750 kW, downforce, drag) and E-kart (like a Rotax E10 Mini: 10.5 kW electric, 115 kg with driver, 100 km/h). Every track works with both.
+- Lap-sim: grip circle, power/traction limits, drag, rolling drag, kart tyre scrub, and hills (slope + crests/dips change grip).
+- Scored out of 1000: 75% time from the green line to the end of the next straight, 25% closeness to the best line. Stars at 450 / 700 / 880. Hints cost 20%.
+- Each corner starts zoomed out on the whole track, then zooms in. Tips after each go. "Drive it!": 3D cockpit with hills.
+- Random mode: 10 corners from any track (all / race tracks / kart tracks).
+- Race tracks: Silverstone, Monaco, Monza, Spa, Nürburgring, Donington, Brands Hatch, Willow Springs (USA).
+- Kart tracks: Dunkeswell, PFI, Whilton Mill, Shenington, Fulbeck, Clay Pigeon, Buckmore Park, Rissington, Rowrah, Willow Springs Kart Track.
+- `tracks.js` is made offline: centre line from OpenStreetMap (ODbL) and bacinger/f1-circuits (MIT); heights from Mapzen/AWS terrain tiles; best line per car found with the same lap-sim (fastest lap, not just tightest line).
+- Files: `line.js` (cars, lap-sim, score, tips), `render.js` (2D corner + map), `drive.js` (three.js cockpit), `game.js` (screens).
+- Scores, lines and friends boards are per car. Needs `apex-hunter` in the game list in `database.rules.json` (paste the rules into Firebase).
 
 ### ✈️ Sky Pilot (`games/sky-pilot/`)
 3D flight simulator with an easy mode. Built with three.js.
