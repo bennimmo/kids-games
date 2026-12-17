@@ -3,7 +3,7 @@
 // then drive it from the cockpit. Random mode mixes corners from every track.
 import { TRACKS } from './tracks.js';
 import { cornerWindow, readStroke, scoreLine, nextStraight, marks as lineMarks, idealOffsets, kmh } from './line.js';
-import { makeView, drawCorner, drawLine, drawStroke, drawPin, drawTrackMap } from './render.js';
+import { makeView, trackView, mixView, drawCorner, drawLine, drawStroke, drawPin, drawTrackMap } from './render.js';
 import { sound } from '../../js/engine/sound.js';
 import { icon } from '../../js/engine/icons.js';
 import { firebaseCore, friendUids } from '../../js/engine/net.js';
@@ -266,6 +266,24 @@ export function mount(stage) {
     const cv = el.querySelector('.ah-cv'), ctx = cv.getContext('2d');
     const msg = el.querySelector('.ah-msg'), card = el.querySelector('.ah-card'), goBtn = el.querySelector('.ah-go');
     let W = 0, H = 0, dpr = 1, view = null, stroke = [], drawing = false, result = null, hinted = false, anim = 0, animStart = 0, drv = null;
+    // start zoomed out on the whole track, then zoom into the corner
+    let cornerView = null, wideView = null, intro = performance.now(), introRaf = 0;
+    const HOLD = 1100, ZOOM = 1500;
+    const introF = () => { if (intro == null) return 1; const e = (performance.now() - intro - HOLD) / ZOOM; return e <= 0 ? 0 : e >= 1 ? 1 : e * e * (3 - 2 * e); };
+    function setView() {
+      if (!cornerView) return;
+      const f = introF();
+      view = f >= 1 ? cornerView : mixView(wideView, cornerView, f);
+    }
+    function introTick() {
+      if (!el.isConnected || intro == null) return;
+      if (!cornerView) { intro = performance.now(); introRaf = requestAnimationFrame(introTick); return; }
+      setView(); paint();
+      if (introF() >= 1) { intro = null; return; }
+      introRaf = requestAnimationFrame(introTick);
+    }
+    function startIntro() { intro = performance.now(); cancelAnimationFrame(introRaf); introRaf = requestAnimationFrame(introTick); }
+    function skipIntro() { if (intro == null) return; intro = null; cancelAnimationFrame(introRaf); setView(); paint(); }
 
     function layout() {
       dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -275,14 +293,18 @@ export function mount(stage) {
       const box = result
         ? (side ? { x: 10, y: 86, w: W - 380, h: H - 96 } : { x: 10, y: 86, w: W - 20, h: Math.max(160, H - 96 - Math.min(H * 0.5, card.offsetHeight || 300)) })
         : { x: 10, y: 86, w: W - 20, h: H - 86 - 84 };
-      view = makeView(t, win, W, H, box);
+      cornerView = makeView(t, win, W, H, box);
+      wideView = trackView(t, cornerView.r, box);
+      setView();
       const mini = el.querySelector('.ah-mini');
       if (mini.clientWidth) { mini.width = mini.clientWidth * dpr; mini.height = mini.clientHeight * dpr; drawTrackMap(mini.getContext('2d'), t, mini.clientWidth, mini.clientHeight, dpr, { pad: 8, lw: 3, highlight: c }); }
       paint();
     }
     function paint() {
       if (!view) return;
-      drawCorner(ctx, t, win, { dpr, W, H, view });
+      const fi = introF();
+      drawCorner(ctx, t, win, { dpr, W, H, view, all: fi < 1 });
+      if (fi < 0.7) { const i = Math.round((c.a + c.b) / 2); drawPin(ctx, t, i, 0, view, dpr, c.name.startsWith("Turn") ? c.name : `Turn ${c.n}: ${c.name}`, "#ffd54f"); }
       if (hinted && !result) for (const [lbl, i, col] of [['Turn in', mk.turnIn, '#22c55e'], ['Apex', mk.apex, '#ffeb3b'], ['Exit', mk.exit, '#ef4444']]) drawPin(ctx, t, i, ideal[i - win.i0], view, dpr, lbl, col);
       if (result) {
         const u = result.u, half = t.width / 2;
@@ -293,12 +315,15 @@ export function mount(stage) {
       } else drawStroke(ctx, stroke, view, dpr);
     }
     const ro = new ResizeObserver(layout); ro.observe(el);
+    introRaf = requestAnimationFrame(introTick);
+    click(el.querySelector('.ah-mini'), () => { if (!result && !drv && !drawing) startIntro(); });
 
     // drawing
     const toWorld = e => { const r = cv.getBoundingClientRect(); return view.toWorld(e.clientX - r.left, e.clientY - r.top); };
     let lastScreen = null;
     cv.addEventListener('pointerdown', e => {
       if (result || drv) return;
+      if (intro != null) { skipIntro(); return; }
       e.preventDefault();
       cv.setPointerCapture(e.pointerId);
       drawing = true; stroke = [toWorld(e)]; lastScreen = { x: e.clientX, y: e.clientY };

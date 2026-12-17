@@ -20,11 +20,32 @@ export function makeView(t, win, W, H, box) {
     const sc = Math.min(box.w / (x1 - x0 + 2 * pad), box.h / (y1 - y0 + 2 * pad)) * (1 - Math.abs(d) / 600);
     if (!best || sc > best.sc) best = { sc, r, mx: (x0 + x1) / 2, my: (y0 + y1) / 2 };
   }
-  const { sc, r, mx, my } = best, cs = Math.cos(r), sn = Math.sin(r);
+  return viewAt(best.sc, best.r, best.mx, best.my, box);
+}
+
+// Whole track, turned the same way as the corner view (for the zoom-in at the start).
+export function trackView(t, r, box) {
+  const p = prepTrack(t), c = Math.cos(r), s = Math.sin(r), pad = t.width * 3;
+  let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+  for (let i = 0; i < p.n; i++) { const xr = c * p.X[i] - s * p.Y[i], yr = s * p.X[i] + c * p.Y[i]; x0 = Math.min(x0, xr); x1 = Math.max(x1, xr); y0 = Math.min(y0, yr); y1 = Math.max(y1, yr); }
+  const sc = Math.min(box.w / (x1 - x0 + 2 * pad), box.h / (y1 - y0 + 2 * pad));
+  return viewAt(sc, r, (x0 + x1) / 2, (y0 + y1) / 2, box);
+}
+
+// In-between view: f=0 -> a, f=1 -> b (zoom is smooth on a log scale).
+export function mixView(a, b, f) {
+  const sc = Math.exp(Math.log(a.s) + (Math.log(b.s) - Math.log(a.s)) * f);
+  // keep the zoom natural: the centre moves at the same pace the scale changes
+  const g = Math.abs(Math.log(b.s / a.s)) > 1e-6 ? (1 / sc - 1 / a.s) / (1 / b.s - 1 / a.s) : f;
+  return viewAt(sc, b.r, a.mx + (b.mx - a.mx) * g, a.my + (b.my - a.my) * g, b.box);
+}
+
+export function viewAt(sc, r, mx, my, box) {
+  const cs = Math.cos(r), sn = Math.sin(r);
   const cx = box.x + box.w / 2, cy = box.y + box.h / 2;
   const m = [sc * cs, -sc * sn, -sc * sn, -sc * cs, cx - sc * mx, cy + sc * my]; // a b c d e f
   return {
-    s: sc, m, r,
+    s: sc, m, r, mx, my, box,
     toScreen: (x, y) => ({ x: m[0] * x + m[2] * y + m[4], y: m[1] * x + m[3] * y + m[5] }),
     toWorld: (sx, sy) => {
       const det = m[0] * m[3] - m[1] * m[2], X = sx - m[4], Y = sy - m[5];
@@ -45,7 +66,7 @@ export function drawCorner(ctx, t, win, o) {
   const { dpr, W, H, view } = o, p = prepTrack(t), n = p.n, w = t.width, kart = t.car === 'kart';
   const street = t.id === 'monaco';
   const ext = Math.round(win.lead * 0.9);
-  const j0 = win.i0 - ext, j1 = win.i1 + ext;
+  const j0 = o.all ? win.i1 + ext - n - 2 : win.i0 - ext, j1 = win.i1 + ext;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.fillStyle = street ? '#8f8a80' : '#4e9a3c';
   ctx.fillRect(0, 0, W, H);
@@ -105,9 +126,10 @@ export function drawCorner(ctx, t, win, o) {
     }
   }
   // asphalt
+  const wv = Math.max(w, 7 * px); // stays visible when zoomed right out
   offsetPath(ctx, t, j0, j1, 0);
-  if (street) { ctx.strokeStyle = '#d0d4d8'; ctx.lineWidth = w + 3; ctx.stroke(); }
-  ctx.strokeStyle = '#3d4147'; ctx.lineWidth = w; ctx.stroke();
+  if (street) { ctx.strokeStyle = '#d0d4d8'; ctx.lineWidth = wv + 3; ctx.stroke(); }
+  ctx.strokeStyle = '#3d4147'; ctx.lineWidth = wv; ctx.stroke();
   // kerbs
   for (const r of runs) {
     const lo = Math.max(r.a, j0), hi = Math.min(r.b, j1);
@@ -124,12 +146,12 @@ export function drawCorner(ctx, t, win, o) {
   // edge lines
   ctx.lineCap = 'round';
   ctx.strokeStyle = 'rgba(255,255,255,.85)'; ctx.lineWidth = Math.max(0.25, 1.6 * px);
-  for (const s of [-1, 1]) { offsetPath(ctx, t, j0, j1, s * (w / 2 - 0.35)); ctx.stroke(); }
+  if (w > 10 * px) for (const s of [-1, 1]) { offsetPath(ctx, t, j0, j1, s * (w / 2 - 0.35)); ctx.stroke(); }
   if (street) { ctx.strokeStyle = '#b0bec5'; ctx.lineWidth = 0.8; for (const s of [-1, 1]) { offsetPath(ctx, t, j0, j1, s * (w / 2 + 1.2)); ctx.stroke(); } }
 
   // fade the bits outside the window
   ctx.lineCap = 'butt';
-  ctx.strokeStyle = 'rgba(14,18,32,.45)'; ctx.lineWidth = w + 2;
+  ctx.strokeStyle = 'rgba(14,18,32,.45)'; ctx.lineWidth = wv + 2;
   offsetPath(ctx, t, j0, win.i0, 0); ctx.stroke();
   offsetPath(ctx, t, win.i1, j1, 0); ctx.stroke();
 
@@ -216,8 +238,9 @@ export function drawPin(ctx, t, i, u, view, dpr, label, col) {
   ctx.font = '800 14px Nunito, system-ui, sans-serif';
   const tw = ctx.measureText(label).width + 16;
   ctx.fillStyle = 'rgba(16,18,38,.85)';
-  ctx.beginPath(); ctx.roundRect(s.x + 14, s.y - 13, tw, 26, 13); ctx.fill();
-  ctx.fillStyle = '#fff'; ctx.textBaseline = 'middle'; ctx.fillText(label, s.x + 22, s.y + 1);
+  const flip = s.x + 14 + tw > ctx.canvas.width / dpr - 6, bx = flip ? s.x - 14 - tw : s.x + 14;
+  ctx.beginPath(); ctx.roundRect(bx, s.y - 13, tw, 26, 13); ctx.fill();
+  ctx.fillStyle = '#fff'; ctx.textBaseline = 'middle'; ctx.fillText(label, bx + 8, s.y + 1);
 }
 
 // Whole track, fitted to W×H. Returns screen spots of each corner for tapping.
