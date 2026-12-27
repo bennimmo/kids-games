@@ -217,6 +217,7 @@ Take turns to drive, aim and fire silly weapons. Last tank standing wins 🏆.
 - Same gravity and the same full power on every map (`MAX_SPEED` in `sim.js`), whatever the map or number of tanks, so skill carries over. When zoomed out, the camera pulls back to keep high shots in view; an arrow shows any above the screen.
 - Shots pass through ground within 75 of your tank (`MUZZLE_GRACE`), so a bit of hill in front of you doesn't blow you up.
 - Bigger maps for more tanks: 2–3 tanks 2000 wide, 4 = 2600, 5 = 3000, 6 = 3400, 7 = 3800, 8 = 4200 (`mapWidth` in `sim.js`).
+- 🤖 Computer tanks have personalities (`bots.js`): Captain Boom (brave, drives at you), Scaredy Cat (runs away, hides behind custard, flushes off when hurt), Bonkers (silly, random weapons, wobbly aim), Sneaky Sid (goes for crates, mole/sock/magnet) and Fancy Pants (show-off wiggle, fireworks). They drive before firing and chat in speech bubbles (turn, hit, miss, ouch, knocked out, win).
 - 📱 Play here: up to 4 tanks, each a person (pass the iPad) or 🤖 Easy / Tricky.
 - 👫 Online: picture-code rooms, up to 6 tanks, host can add 🤖. After a game the next one starts by itself in 15 s with everyone still in the room (host: ▶ Play now or 👥 Room). 🏠 and 🚪 ask first, so nobody leaves by accident. Only shots are sent; every device runs the same game from the same seed (`sim.js` has no DOM, fixed time step, own random numbers, no trig). After each shot the shooter sends the tanks' state; anything out of step is nudged back.
 - Maps: grass, snow, candy, moon. Tank maker: colour, hat, flag (saved). Your tank's name is your home-screen name. Players sharing one screen are Kit-1, Kit-2… (no typing). Online, "Players on this screen" (1–4) adds shared-screen tanks; up to 8 tanks in a room.
@@ -224,7 +225,7 @@ Take turns to drive, aim and fire silly weapons. Last tank standing wins 🏆.
 - `?ttdebug` puts `window.__tt()` in the console.
 - Ground art (`ground.js`): rock layers, roots, pebbles, and buried dinosaur skeletons, fossils and silly things per map. Looks only, made from the map seed so friends see the same.
 - Zoomed out to the whole map by default (and again every turn). Pinch / mouse wheel zooms around your finger, 🗺️ switches between whole map and your tank.
-- Files: `sim.js` (world + rules), `weapons.js`, `ai.js`, `render.js`, `ground.js`, `online.js`, `game.js` (screens + controls).
+- Files: `sim.js` (world + rules), `weapons.js`, `ai.js`, `bots.js`, `render.js`, `ground.js`, `online.js`, `game.js` (screens + controls).
 
 ### 🎨 Paint Party (`games/paint/`)
 A simple paint program, like old Windows Paint.

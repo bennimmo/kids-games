@@ -11,6 +11,7 @@ import { togetherButton, playTogether, takeJoinCode, joined as joinedRoom, leftR
 import { World, W, H, DT, MAX_FUEL, MAPS, WATER_Y } from './sim.js';
 import { WEAPONS, WEAPON } from './weapons.js';
 import { planShot } from './ai.js';
+import { PERSONAS, PERSONA_IDS, personaOf, botLook, nextPersona, line } from './bots.js';
 import { createRenderer, tankIcon, randomLook, sanitizeLook, TANK_COLORS, HATS, FLAGS } from './render.js';
 import { myName } from '../../js/engine/profile.js';
 import { makeRoom, findRoom, connect, MAP_IDS, GAME_ID } from './online.js';
@@ -87,16 +88,24 @@ export function mount(stage) {
     const humans = slots.filter(s => s.type === 'human').length;
     let k = 0;
     return slots.map((s, i) => {
-      if (s.type !== 'human') return s.look.name;
+      if (s.type !== 'human') return PERSONAS[PERSONA_IDS[(i + 4) % PERSONA_IDS.length]].name;   // computer: a personality
       k++;
       return humans > 1 ? `${baseName().slice(0, 9)}-${k}` : baseName();
     });
+  }
+  // What a local slot's tank looks like: me, another person (Kit-2…), or a computer personality.
+  function slotLook(i) {
+    const s = localSetup.slots[i], name = localNames(localSetup.slots)[i];
+    if (i === 0) return { ...myLook, name };
+    if (s.type === 'human' || s.type === 'off') return { ...s.look, name };
+    return botLook(personaOf(name));
   }
   const pickMap = m => (m === 'random' || !MAPS[m] ? MAP_IDS[Math.floor(Math.random() * MAP_IDS.length)] : m);
 
   // ---------------------------------------------------------------- matches
   // ctrl[i]: 'me' (a person on this device), 'easy'/'tricky' (computer on this device), 'remote'
-  function newMatch({ seed, map, wind, looks, ctrl, mode, owners, gameId }) {
+  // bots[i]: true for a computer tank (on any device), so it gets a personality
+  function newMatch({ seed, map, wind, looks, ctrl, mode, owners, gameId, bots }) {
     const world = new World({ seed, map, wind, tanks: looks });
     match = {
       world, mode, ctrl, owners: owners || [], gameId,
@@ -105,6 +114,8 @@ export function mount(stage) {
       turnStart: 0, ready: true, plan: null, planAt: 0, sentSkip: false,
       snap: null, lastShot: null, died: false, resolved: false, checked: new Set(),
       picked: [], over: null, overShown: false, hitTick: {},
+      persona: looks.map((l, i) => ((bots ? bots[i] : ctrl[i] === 'easy' || ctrl[i] === 'tricky') ? personaOf(l.name) : null)),
+      shotDmg: {}, bot: null,
     };
     replay = null;
     acc = 0;
@@ -117,7 +128,7 @@ export function mount(stage) {
     const n = 3;
     newMatch({
       seed: Math.floor(Math.random() * 1e9), map: pickMap('random'), wind: true,
-      looks: [0, 1, 2].map(i => randomLook(Math.floor(Math.random() * 8) + i)),
+      looks: [...PERSONA_IDS].sort(() => Math.random() - 0.5).slice(0, 3).map(botLook),
       ctrl: Array(n).fill('tricky'), mode: 'demo',
     });
     overview = true;
@@ -126,10 +137,10 @@ export function mount(stage) {
   const muted = () => !match || isDemo();
 
   function startLocal() {
-    const slots = localSetup.slots.filter(s => s.type !== 'off');
+    const all = localSetup.slots.map((s, i) => ({ ...s, look: slotLook(i) }));
+    const slots = all.filter(s => s.type !== 'off');
     if (slots.length < 2) return;
-    const names = localNames(slots);
-    const looks = slots.map((s, i) => sanitizeLook({ ...(i === 0 ? myLook : s.look), name: names[i] }));
+    const looks = slots.map(s => sanitizeLook(s.look));
     newMatch({
       seed: Math.floor(Math.random() * 1e9), map: pickMap(localSetup.map), wind: localSetup.wind,
       looks, ctrl: slots.map(s => (s.type === 'human' ? 'me' : s.type)), mode: 'local',
@@ -146,7 +157,7 @@ export function mount(stage) {
     const owners = roster.map(r => (r.pid ? r.pid : hostPid));
     if (!ctrl.includes('me')) return false;   // joined after it started
     net.joinGame(game.id);
-    newMatch({ seed: game.seed >>> 0, map: MAPS[game.map] ? game.map : 'grass', wind: game.wind === true, looks, ctrl, owners, mode: 'online', gameId: game.id });
+    newMatch({ seed: game.seed >>> 0, map: MAPS[game.map] ? game.map : 'grass', wind: game.wind === true, looks, ctrl, owners, mode: 'online', gameId: game.id, bots: roster.map(r => !r.pid) });
     show('game');
     return true;
   }
@@ -158,6 +169,8 @@ export function mount(stage) {
     match.planAt = time + (isDemo() ? 0.8 : 1.4);
     match.sentSkip = false;
     match.picked = [];
+    match.bot = null;
+    say(i, 'turn', 2);   // computer tanks say hello (on every screen)
     match.resolved = false;
     match.died = false;
     aim = null; aiming = null;
@@ -190,6 +203,7 @@ export function mount(stage) {
     match.resolved = false;
     match.lastOwnerTurn = { n: w.turn, mine: match.ctrl[w.active] !== 'remote', owner: match.owners[w.active] };
     match.shotTurn = w.turn;
+    match.shotDmg = {};
     aim = null; aiming = null;
     userPan = false;
     closeBackpack();
@@ -238,12 +252,32 @@ export function mount(stage) {
     updateHud();
   }
 
+  // ---------------------------------------------------------------- computer tank chat
+  function say(i, kind, secs = 2.4) {
+    const id = match && match.persona[i];
+    if (!id) return;
+    const text = line(id, kind);
+    if (text) renderer.speak(i, text, secs);
+  }
+  function reactToShot(w) {
+    const shooter = match.lastOwnerTurn ? w.lastActive : -1;
+    const hurt = Object.keys(match.shotDmg).map(Number);
+    const others = hurt.filter(i => i !== shooter);
+    if (shooter >= 0 && w.tanks[shooter].alive) {
+      if (others.length) say(shooter, 'hit');
+      else if (hurt.includes(shooter)) say(shooter, 'oops');
+      else if (match.lastShot && !match.lastShot.skip && match.lastShot.w !== 'toilet' && match.lastShot.w !== 'custard') say(shooter, 'miss');
+    }
+    for (const i of others) if (w.tanks[i].alive && Math.random() < 0.8) setTimeout(() => { if (match && match.world === w) say(i, 'hurt'); }, 700);
+  }
+
   function resolveShot() {
     const w = match.world;
     match.resolved = true;
     const lo = match.lastOwnerTurn;
     const shotNow = match.shotTurn === w.turn;   // not a rain/mine turn-start settle
     if (shotNow) match.afterLocal = { n: w.turn, t: w.tankState() };
+    if (shotNow) reactToShot(w);
     if (shotNow && match.mode === 'online' && lo && lo.mine && net) net.sendAfter(lo.n, w.tankState());
     if (shotNow && match.died && match.snap && match.lastShot && !isDemo()) startReplay();
     else if (w.phase === 'done') w.beginTurn();
@@ -252,12 +286,69 @@ export function mount(stage) {
   function events(w, real) {
     for (const e of w.events) {
       renderer.fx(e);
-      if (real && e.type === 'dmg') match.hitTick[e.tank] = w.ticks;
+      if (real && e.type === 'dmg') { match.hitTick[e.tank] = w.ticks; match.shotDmg[e.tank] = (match.shotDmg[e.tank] || 0) + e.amount; }
+      if (real && (e.type === 'die' || e.type === 'drown')) say(e.tank, 'die', 1.6);
       if (real && e.type === 'drown') match.hitTick[e.tank] = w.ticks;
       if (real && (e.type === 'die' || e.type === 'drown')) { match.died = true; match.victim = e.tank; }
       if (!muted() && (real || replay)) sfx(e);
     }
     w.events.length = 0;
+  }
+
+  function streamDrive(w, t, i) {
+    if (match.mode !== 'online') return;
+    net.sendDrive({ n: w.turn, x: r2(t.x), y: r2(t.y), f: t.face, ax: aim ? r2(aim.dx) : t.aimX, ay: aim ? r2(aim.dy) : t.aimY, p: aim ? r2(aim.power) : 0, w: match.sel[i] });
+  }
+
+  // A computer's turn: say hello, drive about in its own way, think, then aim and fire.
+  function botTurn(dt, w, t, i, level) {
+    const id = match.persona[i] || 'brave', P = PERSONAS[id];
+    if (!match.bot) {
+      match.bot = { stage: 'think', until: time + (isDemo() ? 0.6 : 1.1), legs: [] };
+      return;
+    }
+    const b = match.bot;
+    if (b.stage === 'think') {
+      if (time < b.until) return;
+      const foes = w.tanks.filter(o => o.alive && o !== t).sort((a, c) => Math.abs(a.x - t.x) - Math.abs(c.x - t.x));
+      const near = foes[0];
+      const toward = near && near.x > t.x ? 1 : -1;
+      const dist = 50 + Math.random() * 110;
+      if (P.drive === 'toward') b.legs = [t.x + toward * dist];
+      else if (P.drive === 'away') b.legs = [t.x - toward * dist];
+      else if (P.drive === 'wiggle') b.legs = [t.x + 35, t.x - 35, t.x + 10];
+      else if (P.drive === 'crate') {
+        const crate = w.crates.filter(k => Math.abs(k.x - t.x) < 260).sort((a, c) => Math.abs(a.x - t.x) - Math.abs(c.x - t.x))[0];
+        b.legs = [crate ? crate.x : t.x + (Math.random() < 0.5 ? -1 : 1) * 40];
+      } else b.legs = [t.x + (Math.random() < 0.5 ? -1 : 1) * (20 + Math.random() * 140), t.x + (Math.random() - 0.5) * 60];
+      if (level === 'easy' && Math.random() < 0.3) b.legs = [];   // easy ones sometimes can't be bothered
+      b.stage = 'drive'; b.until = time + 4;
+      return;
+    }
+    if (b.stage === 'drive') {
+      const goal = b.legs[0];
+      let moved = false;
+      if (goal !== undefined && time < b.until) {
+        const dir = goal > t.x ? 1 : -1;
+        if (Math.abs(goal - t.x) > 4) moved = w.drive(dir, dt);
+        if (moved) {
+          match.picked.push(...w.pickupNear(t));
+          events(w, true);
+          if (!muted() && Math.random() < dt * 8) sound.tone(70 + Math.random() * 20, 0.08, 'square', 0.04);
+        }
+      }
+      if (!moved) {
+        b.legs.shift();
+        if (!b.legs.length || time >= b.until) { b.stage = 'plan'; renderer.speak(i, '🤔', 1); }
+      }
+      return;
+    }
+    if (b.stage === 'plan' && !match.plan) {
+      match.plan = planShot(w, level, P);
+      match.plan.picked = match.picked.slice();
+      match.planAt = time + 0.9;
+      if (!match.plan.skip && match.plan.w) match.sel[i] = match.plan.w;
+    }
   }
 
   function aimPhase(dt) {
@@ -286,15 +377,10 @@ export function mount(stage) {
         const p = Math.min(1, (time - spaceAt) / 1.6);
         aim = { dx: t.face * Math.cos(elev), dy: -Math.sin(elev), power: p };
       }
-      if (match.mode === 'online') {
-        net.sendDrive({ n: w.turn, x: r2(t.x), y: r2(t.y), f: t.face, ax: aim ? r2(aim.dx) : t.aimX, ay: aim ? r2(aim.dy) : t.aimY, p: aim ? r2(aim.power) : 0, w: match.sel[i] });
-      }
+      streamDrive(w, t, i);
     } else if (c === 'easy' || c === 'tricky') {
-      if (!match.plan && time >= match.planAt) {
-        match.plan = planShot(w, c);
-        match.planAt = time + 0.9;
-        if (!match.plan.skip && match.plan.w) match.sel[i] = match.plan.w;
-      }
+      botTurn(dt, w, t, i, c);
+      streamDrive(w, t, i);
       if (match.plan) {
         const p = match.plan, sp = Math.hypot(p.vx, p.vy) || 1;
         const k = Math.min(1, 1 - (match.planAt - time) / 0.9);
@@ -356,6 +442,7 @@ export function mount(stage) {
       match.over = { t: 0, kind: DANCES[Math.floor(Math.random() * DANCES.length)] };
       if (isDemo()) { setTimeout(() => { if (!closed && isDemo() && match.world === w) startDemo(); }, 3500); }
       else { sound.win(); winCard(); }
+      if (w.winner >= 0) say(w.winner, 'win', 4);
       if (match.mode === 'online') match.over.nextAt = time + NEXT_GAME;
     }
     match.over.t += dt;
@@ -852,10 +939,10 @@ export function mount(stage) {
       <h2 class="ui-title">Who's playing?</h2>
       <div class="ui-label">Players</div>
       <div class="tt-slots">${s.slots.map((sl, i) => {
-        const look = { ...(i === 0 ? myLook : sl.look), name: localNames(s.slots)[i] };
-        const off = sl.type === 'off';
+        const look = slotLook(i);
+        const off = sl.type === 'off', bot = !off && sl.type !== 'human' && i !== 0;
         return `<div class="tt-slot ${off ? 'off' : ''}">
-          <button class="tt-slot-tank" data-edit="${i}" ${off ? 'disabled' : ''}><canvas></canvas><b>${off ? '—' : esc(look.name)}</b>${off ? '' : `<small>${icon('edit')}</small>`}</button>
+          <button class="tt-slot-tank" data-edit="${i}" ${off || bot ? 'disabled' : ''}><canvas></canvas><b>${off ? '—' : esc(look.name)}</b>${off ? '' : bot ? '<small>Computer</small>' : `<small>${icon('edit')}</small>`}</button>
           <button class="tt-slot-type" data-type="${i}" ${i === 0 ? 'disabled' : ''}>${SLOT_LABEL[sl.type]}</button>
         </div>`;
       }).join('')}</div>
@@ -867,8 +954,7 @@ export function mount(stage) {
         <button class="ui-btn primary big" data-a="go" ${count < 2 ? 'disabled' : ''}>${icon('play')} Start</button>
       </div>`, 'wide');
     p.querySelectorAll('.tt-slot').forEach((el, i) => {
-      const look = i === 0 ? myLook : s.slots[i].look;
-      tankIcon(el.querySelector('canvas'), look, 80);
+      tankIcon(el.querySelector('canvas'), slotLook(i), 80);
     });
     p.querySelectorAll('[data-edit]').forEach(b => b.addEventListener('click', () => {
       sound.pop();
@@ -1072,7 +1158,7 @@ export function mount(stage) {
     p.querySelectorAll('[data-bot]').forEach(b => b.addEventListener('click', () => {
       sound.pop();
       const list = lobbyBots();
-      list.push({ level: b.dataset.bot, look: randomLook(Math.floor(Math.random() * 8)) });
+      list.push({ level: b.dataset.bot, look: botLook(nextPersona(list.map(x => x.look && x.look.name))) });
       net.setLobby({ bots: list });
     }));
     p.querySelectorAll('[data-rm]').forEach(b => b.addEventListener('click', () => {

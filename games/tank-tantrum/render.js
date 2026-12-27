@@ -45,11 +45,13 @@ export function createRenderer() {
   let world = null;
   const parts = [];       // particles
   const texts = [];       // floating words
+  const bubbles = new Map();   // tank -> { text, life } (computer tanks chatting)
   let shake = 0, flash = 0;
   const stars = Array.from({ length: 120 }, () => [Math.random(), Math.random(), Math.random() * 1.5 + 0.5]);
   const flakes = Array.from({ length: 70 }, () => [Math.random(), Math.random(), Math.random() * 0.5 + 0.5]);
 
   function setWorld(w) {
+    if (!world || w.artSeed !== world.artSeed) bubbles.clear();   // new game (not a replay)
     world = w;
     theme = THEMES[w.map] || THEMES.grass;
     ground.setWorld(w);
@@ -107,7 +109,10 @@ export function createRenderer() {
     if (Math.random() < 0.5) parts.push({ x: p.x, y: p.y, vx: 0, vy: -10, life: 0.6, max: 0.6, size: p.kind === 'spark' ? 3 : 5, color: p.kind === 'spark' ? '#fff59d' : p.kind === 'sock' ? 'rgba(140,200,60,.6)' : 'rgba(255,255,255,.6)', grav: 0 });
   }
 
+  function speak(tank, text, secs = 2.4) { bubbles.set(tank, { text, life: secs, max: secs }); }
+
   function update(dt) {
+    for (const [k, b] of bubbles) { b.life -= dt; if (b.life <= 0) bubbles.delete(k); }
     for (let i = parts.length - 1; i >= 0; i--) {
       const p = parts[i];
       p.life -= dt;
@@ -316,6 +321,27 @@ export function createRenderer() {
     }
     ctx.globalAlpha = 1;
 
+    // speech bubbles
+    for (const [ti, bb] of bubbles) {
+      const t = w.tanks[ti];
+      if (!t) continue;
+      const big = Math.min(2, Math.max(1, 0.6 / z));
+      const k = t.shrink > 0 ? 0.5 : 1;
+      const bx = sx(t.x), by = sy(t.y) - (78 * k * big) * z - 22;
+      ctx.font = '700 16px Nunito, Fredoka, system-ui, sans-serif';
+      const tw = ctx.measureText(bb.text).width, pw = tw + 22, ph = 32;
+      const pop = Math.min(1, (bb.max - bb.life) * 8);
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, bb.life * 3);
+      ctx.translate(bx, by); ctx.scale(pop, pop);
+      ctx.fillStyle = '#fff'; ctx.strokeStyle = 'rgba(0,0,0,.25)'; ctx.lineWidth = 2;
+      roundRect(ctx, -pw / 2, -ph, pw, ph, 14); ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(-6, -1); ctx.lineTo(0, 9); ctx.lineTo(6, -1); ctx.fill();
+      ctx.fillStyle = '#2b2140'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(bb.text, 0, -ph / 2);
+      ctx.restore();
+    }
+
     // aim helper
     if (opts.aim && opts.aim.power > 0) {
       const t = w.tanks[opts.aim.tank];
@@ -397,7 +423,7 @@ export function createRenderer() {
     }
   }
 
-  return { setWorld, syncTerrain, fx, confetti, update, draw, get world() { return world; } };
+  return { setWorld, syncTerrain, fx, confetti, speak, update, draw, get world() { return world; } };
 }
 
 // One tank, drawn at (0,0) = middle of the bottom, ~34 wide, ~30 tall.
