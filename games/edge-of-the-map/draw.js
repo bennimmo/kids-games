@@ -103,6 +103,7 @@ export const BITS = {
   beak: { tab: 'mouths', at: 'face', name: 'Beak', r: 0.13, m: c => [put(cone(0.13, 0.34, c), 0, 0, -0.03, { rx: Math.PI / 2 })], c: 5 },
   explorer: { tab: 'hats', at: 'hat', name: 'Explorer' }, beanie: { tab: 'hats', at: 'hat', name: 'Beanie' }, tophat: { tab: 'hats', at: 'hat', name: 'Top hat' },
   crown: { tab: 'hats', at: 'hat', name: 'Crown', need: 3 }, pirate: { tab: 'hats', at: 'hat', name: 'Pirate', need: 6 }, propeller: { tab: 'hats', at: 'hat', name: 'Propeller', need: 10 },
+  viking: { tab: 'hats', at: 'hat', name: 'Viking', need: 15 }, wizard: { tab: 'hats', at: 'hat', name: 'Wizard', need: 20 }, chef: { tab: 'hats', at: 'hat', name: 'Chef', need: 28 }, pilot: { tab: 'hats', at: 'hat', name: "Wren's hat", need: 40 },
   bow: { tab: 'hats', at: 'face', name: 'Bow', r: 0.2, m: c => [...[-1, 1].map(s => put(ball(0.13, 0.1, 0.06, c, { seg: 12 }), s * 0.13, 0, 0.05, { rz: s * 0.35 })), put(ball(0.055, 0.06, 0.06, c, { seg: 10 }), 0, 0, 0.08)], c: 7 },
   flower: { tab: 'hats', at: 'face', name: 'Flower', r: 0.17, m: c => [...[0, 1, 2, 3, 4].map(i => put(ball(0.08, 0.08, 0.04, c, { seg: 10 }), Math.sin(i * 1.257) * 0.1, Math.cos(i * 1.257) * 0.1, 0.03)), put(ball(0.06, 0.06, 0.05, 0xffd23f, { seg: 10 }), 0, 0, 0.06)], c: 7 },
   bear: { tab: 'ears', at: 'edge', name: 'Round ear', r: 0.17, own: 1, m: c => [put(ball(0.17, 0.18, 0.09, c), 0, 0.08, 0), put(ball(0.1, 0.11, 0.05, 0xffb3b8, { seg: 10 }), 0, 0.09, 0.06)] },

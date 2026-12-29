@@ -78,12 +78,14 @@ A 3D clay explorer story for ages 7 to 10. Players read everything themselves.
 - **Draw** your explorer (`draw.js` puffs the shape up, `sketch.js` is the drawing table): draw a loop, pull out arms and legs, stick on bits (`BITS`), or pick from ready-made parts. Saved as `look.draw`.
 - Name them (up to 8 saved, `eotm-v1` in localStorage), then pick them to carry on. Saves by itself.
 - Tap to walk, drag to look, pinch to zoom. Arrow keys and Space on a computer. No timers, no dying.
-- Story: find Captain Wren's 7 torn-out journal pages. Page 1 is in: balloon by the barn → gas from Bubble Bog → fly to the Snowy Peaks → dig in the right place.
-- Fuel rule: the first fill fixes a ride for good. Each tank is one good trip (`BURN` in `game.js`). Run out and you land, or Pip tows you home.
-- Wind: low blows east (coast, Lookout Rock), high blows north (peaks).
-- 12 treasures for the museum. 3, 6 and 10 unlock hats.
-- The car, boat and mine cart are there to find and remember. They don't work yet.
-- Files: `story.js` (all words and puzzles), `world.js` (land and models), `explorer.js`, `clay.js` (clay look), `save.js`, `game.js`.
+- Story: find Captain Wren's 7 journal pages, then the Source, then the ending. Free to explore in most orders. Pip gives a hint for what to do next (`nextHint` in `tale.js`).
+- Places: Kettle Town, Bubble Bog, Deep Wood, Snowy Peaks, Wreck Coast, Star Hill, Dry Sands, the Hidden Isles. "Inside" places (`zones.js`): Old Mine, Sunken City, Sky Islands, the Moon, the Source.
+- 12 rides (`rides.js`, list in `tale.js` `RIDES`). You pass them broken and find what fixes them later: balloon, car, bike, boat, whale, zip wire, mine cart, sledge, train, submarine, rocket, glider.
+- Fuel rule: the first fill fixes a ride for good. Each tank is one good trip. Run out and you land, or Pip tows you to a pump. The bigger gas tank reaches the top wind.
+- Wind: low blows east, high blows north, top (big tank) goes to the Sky Islands.
+- 40 treasures for the museum. 3, 6, 10, 15, 20, 28 and 40 unlock hats. 5 feathers make the glider.
+- Files: `story.js` + `tale.js` (words and puzzles), `land.js` (ground shape and colours), `world.js` (outdoors), `zones.js`, `rides.js`, `more.js` (models), `explorer.js`, `clay.js` (clay look), `save.js` (also moves old saves onto the bigger map), `game.js`.
+- Not in yet: playing together.
 - Testing: `?eotm=1` adds `window.__eotm`; `?eq=low|mid|high` fixes the quality.
 
 ### 🏎️ Apex Hunter (`games/apex-hunter/`)

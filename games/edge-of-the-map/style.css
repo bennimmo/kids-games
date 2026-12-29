@@ -74,6 +74,35 @@
 .em-burn.on { transform: translateX(-50%) scale(.95); background: linear-gradient(#ffc93c, #ff7a2c); }
 .em-pip { position: absolute; left: 14px; top: 122px; background: rgba(16, 18, 38, .6) !important; }
 
+/* rides */
+.em-ride, .em-glide { display: none; }
+.riding .em-act, .riding .em-map, .riding .em-book { display: none; }
+.drive .em-ride { display: block; }
+.em-petrol[hidden], .em-jump[hidden] { display: none; }
+.em-hop, .em-jump { position: absolute; bottom: max(24px, env(safe-area-inset-bottom)); }
+.em-hop { right: 18px; } .em-jump { left: 18px; background: #2f9fd0 !important; color: #fff !important; }
+.em-glide.on { display: inline-flex; position: absolute; left: 18px; bottom: max(24px, env(safe-area-inset-bottom)); background: #ff8f2b !important; color: #2d1c10 !important; }
+.flying .em-glide, .riding .em-glide { display: none; }
+
+/* puzzles: put things in order */
+.em-order { gap: 16px; }
+.em-slots, .em-tiles, .em-pgs { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; width: 100%; }
+.em-slots button { flex: 1 1 0; min-width: 78px; max-width: 170px; min-height: 66px; padding: 6px; border: 3px dashed var(--ui-line); border-radius: 18px; background: transparent; color: var(--ui-dim); font-size: 20px; font-weight: 900; }
+.em-slots button.full { border: 3px solid var(--accent); background: #ffe2a3; color: #2d2230; cursor: pointer; }
+.em-tiles { padding-top: 14px; border-top: 2px solid var(--ui-line); }
+.em-tiles button { min-width: 104px; min-height: 60px; padding: 8px 18px; border: 0; border-radius: 18px; background: #fff8e8; color: #2d2230; font-size: 21px; font-weight: 800; cursor: pointer; box-shadow: inset 0 -4px 0 #ecd9b4; }
+.em-tiles button:active { transform: scale(.95); } .em-tiles button:disabled { opacity: .25; }
+.signs .em-slots button { min-width: 0; min-height: 62px; } .signs .em-tiles button { min-width: 74px; padding: 6px; }
+.em-order svg, .em-pgs svg { width: 46px; height: 46px; max-width: 100%; fill: none; stroke: #2f5fa8; stroke-width: 5; stroke-linecap: round; stroke-linejoin: round; display: block; margin: auto; }
+.em-pgs { gap: 8px; } .em-pgs button { width: 58px; height: 58px; padding: 4px; border: 3px solid transparent; border-radius: 16px; background: #f3e2bd; color: #3a2618; font-size: 22px; font-weight: 900; cursor: pointer; } .em-pgs button.on { border-color: var(--accent); } .em-pgs button:disabled { background: var(--ui-card); color: var(--ui-dim); }
+.em-rides { width: 100%; display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px; }
+.em-rides div { display: grid; grid-template-columns: 44px 1fr; column-gap: 12px; padding: 12px; border-radius: 18px; background: var(--ui-card); text-align: left; opacity: .75; } .em-rides .got { opacity: 1; background: color-mix(in srgb, var(--accent) 24%, transparent); }
+.em-rides i { grid-row: span 2; align-self: center; width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; background: rgba(255, 255, 255, .12); font-style: normal; font-weight: 900; font-size: 21px; } .em-rides .got i { background: var(--accent); color: #2d2230; }
+.em-rides b { font-size: 18px; font-weight: 800; } .em-rides small { font-size: 15px; font-weight: 600; color: var(--ui-dim); }
+.em-stats { display: flex; gap: 12px; justify-content: center; } .em-stats div { padding: 12px 18px; border-radius: 18px; background: var(--ui-card); font-weight: 700; } .em-stats b { display: block; font-size: 34px; font-weight: 900; color: var(--accent); }
+.em-end img { width: 130px; border-radius: 24px; }
+.em-mapw { max-width: 100%; overflow-x: auto; padding: 8px; box-sizing: border-box; }
+
 /* talking: big dark letters on cream, one thought at a time */
 .em-box { position: absolute; left: 50%; bottom: max(18px, env(safe-area-inset-bottom)); transform: translateX(-50%); width: min(720px, calc(100% - 24px)); box-sizing: border-box; padding: 26px 84px 24px 26px; min-height: 104px; border-radius: 26px; background: #fff8e8; color: #2d2230; pointer-events: auto; cursor: pointer; box-shadow: 0 18px 40px -14px rgba(20, 10, 40, .6), inset 0 -5px 0 #ecd9b4; animation: em-up .18s both; }
 @keyframes em-up { from { opacity: 0; transform: translate(-50%, 10px); } }
@@ -116,12 +145,15 @@
 .em-mus .got i { background: var(--c); color: #fff; }
 .em-mus b { font-size: 18px; font-weight: 800; } .em-mus small { font-size: 15px; font-weight: 600; line-height: 1.35; color: var(--ui-dim); }
 .em-mapp { width: auto !important; max-width: 100%; }
-.em-mapc { display: block; max-width: 100%; max-height: calc(100vh - 210px); max-height: calc(100dvh - 210px); border-radius: 14px; box-shadow: 0 0 0 6px #b9834a, 0 16px 30px -12px rgba(0, 0, 0, .6); cursor: pointer; touch-action: manipulation; }
+.em-mapc { display: block; border-radius: 14px; box-shadow: 0 0 0 6px #b9834a; cursor: pointer; touch-action: manipulation; }
 .em-mt { font-size: 28px; }
 @media (max-height: 480px) { .em-box { padding-top: 20px; padding-bottom: 14px; min-height: 0; } .em-act { bottom: 12px; } .em-burn { height: 70px; bottom: 14px; font-size: 20px; } .em-ans { flex-direction: row; flex-wrap: wrap; } .em-toast { top: 14px; } }
 @media (max-width: 560px) { .em-box { padding: 24px 20px 78px; } .em-box:has(.em-ans) { padding: 24px 16px 16px; } .em-gas { width: 128px; } .em-right { max-width: 128px; } .em-toast { top: 152px; } .em-card { width: calc(50% - 8px); } }
 .flying .em-toast { top: auto; bottom: 124px; }
-@media (max-height: 480px) { .flying .em-toast { bottom: 98px; } .em-mapp .em-mt { display: none; } .em-mapp .em-mapc { max-height: calc(100vh - 110px); } }
+@media (max-width: 560px) { .em-slots { gap: 6px; } .em-slots button { min-width: 62px; font-size: 16px; } .em-tiles button { font-size: 18px; padding: 6px 12px; min-width: 88px; } .signs .em-slots button { min-width: 38px; padding: 2px; min-height: 52px; } .signs .em-tiles button { min-width: 62px; } .em-pgs button { width: 40px; height: 44px; padding: 2px; border-radius: 11px; } .em-seg button { padding: 0 8px; font-size: 15px; } .em-rides { grid-template-columns: 1fr 1fr; } .em-rides div { grid-template-columns: 1fr; padding: 10px; } .em-rides i { grid-row: auto; width: 30px; height: 30px; font-size: 16px; } .em-stats { gap: 6px; } .em-stats div { padding: 8px 10px; font-size: 14px; } .em-stats b { font-size: 26px; } }
+@media (max-height: 480px) { .em-end img { display: none; } .em-order { gap: 8px; } .em-slots button { min-height: 48px; } .em-tiles button { min-height: 46px; } .em-tiles { padding-top: 8px; } }
+@media (max-height: 480px) { .flying .em-toast { bottom: 98px; } .em-mapp .em-mt { display: none; } }
+@media (max-height: 480px) { .riding .em-gas { width: 124px; } .riding .em-toast { top: 72px; } }
 
 /* the drawing table */
 .em-sk .em-tip { margin: 0; font-size: 20px; font-weight: 700; line-height: 1.25; }

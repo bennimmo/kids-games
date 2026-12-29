@@ -15,7 +15,7 @@ export const PARTS = {
   nose: [['none', 'None'], ['button', 'Button'], ['long', 'Long'], ['beak', 'Beak']],
   brows: [['none', 'None'], ['thin', 'Thin'], ['bushy', 'Bushy']],
   top: [['none', 'None'], ['bear', 'Bear ears'], ['bunny', 'Bunny ears'], ['horns', 'Horns'], ['feelers', 'Feelers'], ['tuft', 'Tuft'], ['mohawk', 'Mohawk']],
-  hat: [['none', 'None'], ['explorer', 'Explorer'], ['beanie', 'Beanie'], ['tophat', 'Top hat'], ['crown', 'Crown', 3], ['pirate', 'Pirate', 6], ['propeller', 'Propeller', 10]],
+  hat: [['none', 'None'], ['explorer', 'Explorer'], ['beanie', 'Beanie'], ['tophat', 'Top hat'], ['crown', 'Crown', 3], ['pirate', 'Pirate', 6], ['propeller', 'Propeller', 10], ['viking', 'Viking', 15], ['wizard', 'Wizard', 20], ['chef', 'Chef', 28], ['pilot', "Wren's hat", 40]],
 };
 export const TOGGLES = { extras: [['tail', 'Tail'], ['spots', 'Spots'], ['cheeks', 'Cheeks']], gear: [['scarf', 'Scarf'], ['goggles', 'Goggles'], ['pack', 'Backpack']] };
 export const BLUE = { body: 'drop', color: 0, swirl: -1, trim: 6, eyes: 'big', mouth: 'smile', nose: 'none', brows: 'none', top: 'none', hat: 'none', tail: 0, spots: 0, cheeks: 1, scarf: 1, goggles: 0, pack: 1 };
@@ -57,8 +57,12 @@ export function hatParts(k, hr, tr) {
   if (k === 'tophat') H.push(lathe([[hr * 1.4, 0], [hr * 1.55, 0.03], [hr * 1.35, 0.07], [hr * 0.92, 0.09], [hr * 0.9, 0.3], [hr * 0.98, 0.52], [hr * 0.9, 0.56], [hr * 0.3, 0.57]], 0x37324a), put(torus(hr * 0.95, 0.045, tr), 0, 0.13, 0));
   if (k === 'crown') { H.push(lathe([[hr * 1.0, 0], [hr * 1.08, 0.03], [hr * 1.1, 0.2], [hr * 0.98, 0.21], [hr * 0.96, 0.05]], 0xffc928)); for (let i = 0; i < 6; i++) { const a = i / 6 * 6.283; H.push(put(cone(0.09, 0.2, 0xffc928, { seg: 8 }), Math.cos(a) * hr, 0.17, Math.sin(a) * hr), put(ball(0.045, 0.045, 0.045, i % 2 ? 0xf0483e : 0x2f7fe0, { seg: 8 }), Math.cos(a) * hr, 0.38, Math.sin(a) * hr)); } }
   if (k === 'pirate') { H.push(lathe([[hr * 1.1, 0], [hr * 1.15, 0.05], [hr * 0.95, 0.22], [hr * 0.5, 0.32]], 0x2c2a38), put(box(hr * 3, 0.42, 0.12, 0x2c2a38, { round: 0.06, warp: (x, y, z) => [x * (1 - y * 0.8), y - Math.abs(x) * 0.18, z] }), 0, 0.02, hr * 0.9), put(ball(0.085, 0.08, 0.04, 0xfff8e8, { seg: 12 }), 0, 0.24, hr * 0.9 + 0.09), coil([[-0.12, 0.09, hr * 0.9 + 0.09], [0.12, 0.17, hr * 0.9 + 0.09]], 0.02, 0xfff8e8, { seg: 6 }), coil([[-0.12, 0.17, hr * 0.9 + 0.09], [0.12, 0.09, hr * 0.9 + 0.09]], 0.02, 0xfff8e8, { seg: 6 })); }
+  if (k === 'viking') H.push(lathe([[hr * 1.08, 0], [hr * 1.12, 0.06], [hr * 0.95, 0.22], [hr * 0.6, 0.36], [hr * 0.15, 0.42]], 0xa9b4c4), put(torus(hr * 1.06, 0.045, 0xe0a63c), 0, 0.05, 0), [-1, 1].map(s => coil([[s * hr * 0.95, 0.14, 0], [s * (hr + 0.24), 0.2, 0], [s * (hr + 0.3), 0.46, 0.02]], 0.085, 0xfff2dc, { r1: 0.02 })));
+  if (k === 'wizard') H.push(lathe([[hr * 1.75, 0], [hr * 1.85, 0.03], [hr * 1.1, 0.08], [hr * 0.95, 0.14], [hr * 0.6, 0.48], [hr * 0.25, 0.86], [hr * 0.05, 1.02]], 0x5a3fb0), put(torus(hr * 1.0, 0.045, tr), 0, 0.12, 0), [[0.3, 0.25], [-0.5, 0.42], [0.1, 0.6]].map(([a, y]) => put(ball(0.05, 0.05, 0.03, 0xffd23f, { seg: 7 }), Math.sin(a) * hr * (1.02 - y * 0.9), y, Math.cos(a) * hr * (1.02 - y * 0.9))));
+  if (k === 'chef') H.push(lathe([[hr * 1.0, 0], [hr * 1.03, 0.04], [hr * 1.0, 0.28], [hr * 0.9, 0.3]], 0xfffaf0), [0, 1, 2, 3, 4].map(i => put(ball(hr * 0.55, hr * 0.5, hr * 0.55, 0xfffaf0, { seg: 11 }), Math.cos(i * 1.257) * hr * 0.6, 0.42, Math.sin(i * 1.257) * hr * 0.6)), put(ball(hr * 0.7, hr * 0.5, hr * 0.7, 0xfffaf0, { seg: 11 }), 0, 0.5, 0));
+  if (k === 'pilot') H.push(lathe([[hr * 1.1, -0.06], [hr * 1.15, 0.02], [hr * 1.0, 0.2], [hr * 0.6, 0.34], [hr * 0.15, 0.38]], 0x8a4f2c), put(torus(hr * 1.1, 0.035, 0x5a3420), 0, 0.06, 0), [-1, 1].map(s => [put(ball(0.11, 0.17, 0.07, 0x8a4f2c, { seg: 10 }), s * hr * 1.02, -0.08, 0), put(torus(0.1, 0.03, 0xffd23f), s * 0.12, 0.13, hr * 1.06, { rx: 1.571 }), put(ball(0.09, 0.09, 0.03, 0x8fd9ea, { seg: 10, lump: 0 }), s * 0.12, 0.13, hr * 1.06)]));
   if (k === 'propeller') H.push(lathe([[hr * 1.05, 0], [hr * 1.08, 0.05], [hr * 0.9, 0.2], [hr * 0.4, 0.31]], tr, { paint: (x, y, z) => (Math.floor((Math.atan2(z, x) + 3.15) / 1.05) % 2 ? tr : 0xffd23f) }), coil([[0, 0.3, 0], [0, 0.45, 0]], 0.03, 0x4a4f63));
-  return H;
+  return H.flat(9);
 }
 export function propeller() { const p = new THREE.Mesh(join(put(ball(0.3, 0.03, 0.07, 0xf0483e), 0.22, 0, 0), put(ball(0.3, 0.03, 0.07, 0x2f7fe0), -0.22, 0, 0)), material()); p.castShadow = true; return p; }
 
