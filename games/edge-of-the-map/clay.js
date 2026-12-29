@@ -157,9 +157,9 @@ export function ball(rx, ry, rz, color, { seg = 18, rows = Math.round(seg * 0.6)
   return skin(R, color, { lump: Math.min(rx, ry, rz) * 0.06, freq: 1.6 / Math.max(rx, ry, rz), ...o });
 }
 // soft-cornered box, sitting on y = 0. `warp(x, y, z)` can bend it (x,z in units, y 0..h)
-export function box(w, h, d, color, { round = 0.18, seg = 6, warp = null, ...o } = {}) {
+export function box(w, h, d, color, { round = 0.18, seg = 6, warp = null, n = 3, ...o } = {}) {
   const r = Math.min(round, w / 2, h / 2, d / 2), ring = [];
-  const hx = w / 2 - r, hz = d / 2 - r, n = 3;
+  const hx = w / 2 - r, hz = d / 2 - r;
   // one ring: rounded rectangle, unit "inset" 0..1 gives corner radius
   const make = (rr, y) => {
     const out = [], cs = [[hx, hz, 0], [-hx, hz, 1], [-hx, -hz, 2], [hx, -hz, 3]];

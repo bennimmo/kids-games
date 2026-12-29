@@ -84,9 +84,13 @@ A 3D clay explorer story for ages 7 to 10. Players read everything themselves.
 - Fuel rule: the first fill fixes a ride for good. Each tank is one good trip. Run out and you land, or Pip tows you to a pump. The bigger gas tank reaches the top wind.
 - Wind: low blows east, high blows north, top (big tank) goes to the Sky Islands.
 - 40 treasures for the museum. 3, 6, 10, 15, 20, 28 and 40 unlock hats. 5 feathers make the glider.
+- Living world (`life.js`): sunrise, day, sunset, night (a full day is 9 minutes, saved per player), weather for each place, people who stroll about, balls to kick. Benches and campfires let you wait for morning, sunset or night. Rain stays short until the ending, because the story is about the water going missing.
+- 45 animals to spot (`animals.js`), some only by day or night. They fill the Animals page in the journal.
+- `props.js` = about 90 small objects and where they stand. `folk.js` = 20 extra people and what they say by day, at night and in the rain.
+- To stay quick, small things far away are hidden, and quality drops by itself on slow phones.
 - Files: `story.js` + `tale.js` (words and puzzles), `land.js` (ground shape and colours), `world.js` (outdoors), `zones.js`, `rides.js`, `more.js` (models), `explorer.js`, `clay.js` (clay look), `save.js` (also moves old saves onto the bigger map), `game.js`.
 - Not in yet: playing together.
-- Testing: `?eotm=1` adds `window.__eotm`; `?eq=low|mid|high` fixes the quality.
+- Testing: `?eotm=1` adds `window.__eotm`; `?eq=low|mid|high` fixes the quality. `__eotm.life.setClock(0.8)` = night, `__eotm.life.weather('rain')`.
 
 ### 🏎️ Apex Hunter (`games/apex-hunter/`)
 - Learn the racing line on real tracks. Pick your car, pick a track, pick a corner, draw your line with a finger. The line starts at the green dot (the best line out of the last bit). Draw it in bits: lift your finger, move the map (two fingers or ✋), carry on. Undo takes off the last bit.

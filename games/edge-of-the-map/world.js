@@ -6,7 +6,8 @@ import { buildPerson, BLUE } from './explorer.js';
 import { PEOPLE } from './story.js';
 import { MORE_TREASURES } from './tale.js';
 import * as M from './more.js';
-import { BOUNDS, TOWN, BOG, PEAKS, WOOD, COAST, ROCK, BARN, STAR, SANDS, OASIS, TEMPLE, ISLES, ZONES, RIVER, dist, ground, slope, inSands, pathDist, canyonX, mainField, paintMain, fieldMesh, recolor } from './land.js';
+import { PUT, makeProp } from './props.js';
+import { BOUNDS, TOWN, BOG, PEAKS, WOOD, COAST, ROCK, BARN, STAR, SANDS, OASIS, TEMPLE, ISLES, ZONES, RIVER, dist, ground, slope, canStand, inSands, pathDist, canyonX, mainField, paintMain, fieldMesh, recolor } from './land.js';
 
 // ---------------------------------------------------------------- models
 const roofed = (w, h, d, wall, roof, r = 0.9) => [
@@ -15,8 +16,9 @@ const roofed = (w, h, d, wall, roof, r = 0.9) => [
 ];
 const door = (x, z, c, s = 1) => [put(box(0.95 * s, 1.6 * s, 0.2, c, { round: 0.1, seg: 3, warp: (a, y, b) => [a * (y > 1.2 * s ? 1 - (y - 1.2 * s) * 0.6 : 1), y, b] }), x, 0, z), put(ball(0.07, 0.07, 0.07, 0xffd24a, { seg: 8 }), x + 0.3 * s, 0.8 * s, z + 0.13)];
 const windw = (x, y, z, c = 0xffe58a) => [put(box(0.8, 0.8, 0.16, 0xfff6e0, { round: 0.08, seg: 2 }), x, y, z), put(box(0.58, 0.58, 0.16, c, { round: 0.06, seg: 2 }), x, y + 0.11, z + 0.06), put(coil([[-0.28, 0, 0], [0.28, 0, 0]], 0.03, 0xfff6e0, { seg: 5 }), x, y + 0.4, z + 0.15), put(coil([[0, -0.28, 0], [0, 0.28, 0]], 0.03, 0xfff6e0, { seg: 5 }), x, y + 0.4, z + 0.15)];
+const lit = (at, ...g) => { const o = join(...g); o.userData.glow = at; return o; };
 function house(wall, roof, doorC, { w = 4.2, h = 2.8, d = 3.6, chimney = true } = {}) {
-  return join(roofed(w, h, d, wall, roof), door(0, d / 2 + 0.04, doorC), windw(-1.25, 1.05, d / 2 + 0.03), windw(1.25, 1.05, d / 2 + 0.03),
+  return lit([[-1.25, 1.5, d / 2 + 0.25], [1.25, 1.5, d / 2 + 0.25]], roofed(w, h, d, wall, roof), door(0, d / 2 + 0.04, doorC), windw(-1.25, 1.05, d / 2 + 0.03), windw(1.25, 1.05, d / 2 + 0.03),
     chimney && put(box(0.6, 1.5, 0.6, 0xc9694a, { round: 0.12, seg: 2 }), w * 0.26, h + 0.5, -0.4),
     [-1.25, 1.25].map(x => [put(box(1, 0.3, 0.35, 0xa8693c, { round: 0.08, seg: 2 }), x, 0.72, d / 2 + 0.25), [-0.3, 0, 0.3].map((o, i) => put(ball(0.15, 0.13, 0.15, [0xff6fa8, 0xffd23f, 0xff7a3c][i], { seg: 8 }), x + o, 1.08, d / 2 + 0.28))]));
 }
@@ -111,17 +113,32 @@ function treasureModel(t) {
   return join(h ? h() : ball(0.3, 0.3, 0.3, c));
 }
 
+// places to keep empty: where you arrive, park and dig
+const KEEP = [[2.5, 9.5, 2.5], [47, 6.5, 3], [52, 9, 4], [-211, 18, 3], [58.4, -34, 3], [-104, -17, 3], [-281.5, 8.6, 3], [-256, 8.6, 3], [101.5, -109, 3], [-101, 21, 5], [-9.4, -11.6, 3], [4, -108, 5], [0, 12, 3], [2003, 6, 5], [4002, 36, 5], [5997, 29, 6], [8000, 18, 5], [10001, 33, 6], [10000, -22, 4]];
 // ---------------------------------------------------------------- helpers, used outdoors and in the zones
 // A kit puts things in one group. ox = where the zone starts (0 outdoors).
 export function kit(W, group, ox = 0) {
   const batch = {}, K = {
-    add(key, geo, x, z, { ry = 0, s = 1, y = null, r = 0, dy = 0 } = {}) { (batch[key] ||= []).push(put(geo, x, (y ?? ground(x + ox, z)) + dy, z, { ry, s })); if (r) W.colliders.push({ x: x + ox, z, r }); },
+    add(key, geo, x, z, { ry = 0, s = 1, y = null, r = 0, dy = 0 } = {}) { const Y = (y ?? ground(x + ox, z)) + dy; for (const [a, b, c] of geo.userData.glow || []) (group.userData.glows ||= []).push([x + (a * Math.cos(ry) + c * Math.sin(ry)) * s, Y + b * s, z + (c * Math.cos(ry) - a * Math.sin(ry)) * s]); (batch[key] ||= []).push(put(geo, x, (y ?? ground(x + ox, z)) + dy, z, { ry, s })); if (r) W.colliders.push({ x: x + ox, z, r }); },
     wall(x, z, r) { W.colliders.push({ x: x + ox, z, r }); },
     thing(id, x, z, label, o = {}) { const t = { id, x: x + ox, z, y: ground(x + ox, z), r: 3.4, label, ...o }; W.things.push(t); return t; },
     mesh(geo, x, z, { ry = 0, s = 1, y = null, dy = 0, mat = W.mat, shadow = true } = {}) { const m = new THREE.Mesh(geo, mat); m.position.set(x, (y ?? ground(x + ox, z)) + dy, z); m.rotation.y = ry; m.scale.setScalar(s); m.castShadow = shadow; m.receiveShadow = true; group.add(m); return m; },
     // only there some of the time
     only(o, test, col = null) { W.cond.push({ o, test, col, r: col ? col.r : 0 }); return o; },
-    flush() { for (const k in batch) { const m = new THREE.Mesh(join(batch[k]), W.mat); m.castShadow = m.receiveShadow = true; group.add(m); delete batch[k]; } },
+    flush() { for (const k in batch) { const m = new THREE.Mesh(join(batch[k]), W.mat); m.castShadow = m.receiveShadow = true; group.add(m); delete batch[k]; if (k[0] === '~') { m.geometry.computeBoundingSphere(); const b = m.geometry.boundingSphere; W.lod.push({ o: m, x: b.center.x + ox, z: b.center.z, d: 70 + b.radius }); } } },
+    // is there room here? (nothing in the way of the story)
+    fits(x, z, rr) {
+      const X = x + ox; if (!canStand(X, z) || slope(X, z) > 0.55 || (!ox && (pathDist(x, z) < 1.5 + rr || dist(x, z, BARN) < 9 + rr || (Math.abs(x - 55.5) < 4 && z < -20 && z > -58) || (x > -14 && x < 22 && z < -92 && z > -112)))) return false;
+      return !W.colliders.some(c => Math.hypot(c.x - X, c.z - z) < Math.max(0, c.r) + rr + 0.9) && !W.things.some(t => Math.hypot(t.x - X, t.z - z) < (t.prop ? 1.2 : 2.6) + rr) && !TREASURES.some(t => Math.hypot(t.x - X, t.z - z) < 1.6 + rr) && !Object.values(PEOPLE).some(p => (p.zone ? ZONES[p.zone].x : 0) === ox && Math.hypot(p.x - x, p.z - z) < 1.9 + rr) && !KEEP.some(k => Math.hypot(k[0] - X, k[1] - z) < k[2] + rr);
+    },
+    // the bits and bobs of one place. If a spot is taken, look round for the nearest free one
+    props(place) {
+      for (const [k, x0, z0, ry, R, label, ...lines] of PUT[place] || []) {
+        let at = null; for (let n = 0; n < 130 && !at; n++) { const a = n * 2.4, d = Math.sqrt(n) * 0.85, x = x0 + Math.cos(a) * d, z = z0 + Math.sin(a) * d; if (K.fits(x, z, R || 0.8)) at = [x, z]; }
+        if (!at) { (W.noRoom ||= []).push(place + ':' + k); continue; } const [x, z] = at; K.add('~' + place, makeProp(k), x, z, { ry, r: R }); if (k === 'pond') W.pondAt = at;
+        const bounce = k === 'bouncer'; if (label || bounce) K.thing(bounce ? 'bounce' : lines[0] === 0 ? 'rest' : 'prop-' + place + '-' + k, x, z, bounce ? 'Bounce!' : label, { r: (R || 0.8) + 1.9, prop: 1, lines: lines[0] ? lines : null });
+      }
+    },
     person(id, p) {
       const g = buildPerson({ ...BLUE, scarf: 0, pack: 0, cheeks: 1, ...p.look }, { col: p.col, trim: p.trim }), c = { x: p.x + ox, z: p.z, r: 0.75 }, tid = p.id || 'person-' + id;
       g.position.set(p.x, ground(p.x + ox, p.z) + (p.up || 0), p.z); g.rotation.y = g.userData.home = p.ry || 0; g.scale.setScalar(p.s || 1); g.userData.ox = ox; group.add(g); W.people[id] = g; W.colliders.push(c);
@@ -135,7 +152,7 @@ export function kit(W, group, ox = 0) {
     },
     // little animals that hop about near one spot
     critters(geo, x, z, n, R, { hop = 0.25, v = 1, s = 1 } = {}) { for (let i = 0; i < n; i++) { const m = K.mesh(geo, x, z, { s: s * (0.85 + (i % 3) * 0.12) }), q = { x: x + Math.cos(i * 2.4) * R * 0.6, z: z + Math.sin(i * 2.4) * R * 0.6, t: i * 1.3, a: i * 2 }; m.position.set(q.x, ground(q.x + ox, q.z), q.z);
-      K.live((k, dt) => { q.t -= dt; if (q.t < 0) { q.t = 1.5 + (i * 0.7 + k) % 2.5; const a = q.a = Math.random() * 6.283, d = R * Math.random(), nx = x + Math.cos(a) * d, nz = z + Math.sin(a) * d; if (ground(nx + ox, nz) > 0.2) { q.tx = nx; q.tz = nz; } } if (q.tx === undefined) return; const dx = q.tx - q.x, dz = q.tz - q.z, l = Math.hypot(dx, dz); if (l < 0.1) { m.position.y = ground(q.x + ox, q.z); return; } const w = Math.min(l, v * 1.6 * dt); q.x += dx / l * w; q.z += dz / l * w; const f = Math.floor(k * 12) / 12; m.position.set(q.x, ground(q.x + ox, q.z) + Math.abs(Math.sin(f * 7 + i)) * hop, q.z); m.rotation.y = Math.atan2(dx, dz); }); } },
+      K.live((k, dt) => { const far = W.eye && Math.hypot(W.eye.x - ox - x, W.eye.z - z) > 75 + R; if (m.visible === far) m.visible = !far; if (far) return; q.t -= dt; if (q.t < 0) { q.t = 1.5 + (i * 0.7 + k) % 2.5; const a = q.a = Math.random() * 6.283, d = R * Math.random(), nx = x + Math.cos(a) * d, nz = z + Math.sin(a) * d; if (ground(nx + ox, nz) > 0.2) { q.tx = nx; q.tz = nz; } } if (q.tx === undefined) return; const dx = q.tx - q.x, dz = q.tz - q.z, l = Math.hypot(dx, dz); if (l < 0.1) { m.position.y = ground(q.x + ox, q.z); return; } const w = Math.min(l, v * 1.6 * dt); q.x += dx / l * w; q.z += dz / l * w; const f = Math.floor(k * 12) / 12; m.position.set(q.x, ground(q.x + ox, q.z) + Math.abs(Math.sin(f * 7 + i)) * hop, q.z); m.rotation.y = Math.atan2(dx, dz); }); } },
     live(f) { (group.userData.live ||= []).push(f); },
     // lots of the same thing at given spots: [x, z, size, turn]
     many(geo, list, { mat = W.small, sink = 0, shadow = true } = {}) { if (!list.length) return; const im = new THREE.InstancedMesh(geo, mat, list.length), o = new THREE.Object3D(); list.forEach(([x, z, s = 1, ry = 0, y], i) => { o.position.set(x, (y ?? ground(x + ox, z)) - sink, z); o.rotation.y = ry; o.scale.setScalar(s); o.updateMatrix(); im.setMatrixAt(i, o.matrix); }); im.castShadow = shadow; im.receiveShadow = true; im.computeBoundingSphere(); group.add(im); return im; },
@@ -153,7 +170,7 @@ export async function buildWorld(scene, Q, progress = () => {}) {
   const wait = () => new Promise(r => setTimeout(r, 0));
   const mat = clayMaterial({ scale: 0.36, bump: 0.5 }), landMat = clayMaterial({ scale: 0.12, bump: 0.55, rough: 0.72 }), small = clayMaterial({ scale: 0.6, bump: 0.35 });
   const main = new THREE.Group(); scene.add(main);
-  const W = { colliders: [], things: [], cond: [], zones: {}, people: {}, treasures: {}, mat, small, landMat, main, TRAIN }, { colliders, things } = W;
+  const W = { colliders: [], things: [], cond: [], lod: [], zones: {}, people: {}, treasures: {}, mat, small, landMat, main, TRAIN }, { colliders, things } = W;
   const K = kit(W, main), { add, thing, mesh, only, live } = K;
   const f = mainField(), { nx: NX, nz: NZ, H } = f; progress(0.15); await wait();
 
@@ -186,7 +203,7 @@ export async function buildWorld(scene, Q, progress = () => {}) {
   add('town', M.stall(0x2fbf71, [0xf0483e, 0xffd23f, 0x9bd136, 0xff8f2b, 0xa45be0, 0xf0483e, 0xffd23f, 0x9bd136, 0xff8f2b]), -12.2, -6.6, { ry: 1.1, r: 1.6 });
   const lamps = [[-4.6, 12.8], [-13.4, 3.4], [13, 4.2], [5.4, -12.4], [-12, -10.4], [4.2, 26]]; for (const [x, z] of lamps) add('town', M.lamp(), x, z, { r: 0.35 });
   const G2 = (x, z) => ground(x, z) + 2.95, str = (a, b) => add('town', M.bunting(a[0], G2(...a), a[1], b[0], G2(...b), b[1]), 0, 0, { y: 0 }); str(lamps[0], lamps[1]); str(lamps[1], lamps[4]); str(lamps[2], lamps[3]);
-  for (const [x, z, ry] of [[0.4, -8, 0], [-8.8, 2.6, 1.4], [-3, 26, 1.4]]) add('town', M.bench(), x, z, { ry, r: 0.9 });
+  for (const [x, z, ry] of [[0.4, -8, 0], [-8.8, 2.6, 1.4], [-3, 26, 1.4]]) { add('town', M.bench(), x, z, { ry, r: 0.9 }); thing('rest', x, z, 'Sit down', { r: 2.6, prop: 1 }); }
   for (const [x, z] of [[12.8, -14.6], [13.6, -13.8], [30.5, 13], [43.8, 17], [6.6, 11.9]]) add('town', M.barrel(), x, z, { r: 0.6 });
   for (const [x, z, ry] of [[-14.4, -4.6, 0.3], [-14.9, -5.7, 1], [27, -26, 0.5], [38, 17.5, 0.2]]) add('town', M.crate(), x, z, { ry, r: 0.6 });
   K.critters(M.sheepBody(), 17.6, -28.5, 3, 4, { hop: 0.12, v: 0.6 }); K.critters(M.sheepBody(), 30, 34, 3, 6, { hop: 0.12, v: 0.6 });
@@ -255,7 +272,7 @@ export async function buildWorld(scene, Q, progress = () => {}) {
   W.train = mesh(M.trainBody(), 0, 0); thing('train', 57.5, -33, F => (F.train_ok ? 'All aboard!' : 'Look at the train'), { r: 3.6 }); thing('train-back', 98.5, -110, 'Take the train', { r: 4 }); K.wall(98.5, -112, 1.6);
   add('star', M.observatory(), 112, -125, { ry: -0.4, r: 3.8 }); thing('scope', 110, -120.4, 'Look through the telescope', { r: 2.6 });
   add('star', M.pad(), 91, -127); W.rocket = mesh(M.rocketBody(), 91, -127, { dy: 0.35 }); K.wall(91, -127, 2.4); thing('rocket', 91, -127, F => (F.rocket_ok ? 'Get in the rocket' : 'Look at the rocket'), { r: 5 });
-  for (const [x, z] of [[101, -107], [106, -112], [97, -121]]) add('star', M.lamp(), x, z, { r: 0.35 }); add('star', M.bench(), 114, -112, { ry: -2.4, r: 0.9 });
+  for (const [x, z] of [[101, -107], [106, -112], [97, -121]]) add('star', M.lamp(), x, z, { r: 0.35 }); add('star', M.bench(), 114, -112, { ry: -2.4, r: 0.9 }); thing('rest', 114, -112, 'Sit down', { r: 2.6, prop: 1 });
 
   // --- the Dry Sands
   add('sands', M.marketTent(), -221, 31, { ry: 2.4, r: 2.9 }); add('sands', M.pot(0xe0784a, 0x4db348), -216.5, 33); add('sands', M.crate(0xd98a5a), -224.6, 34, { r: 0.6 }); add('sands', M.barrel(), -225.6, 31.4, { r: 0.6 });
@@ -286,6 +303,8 @@ export async function buildWorld(scene, Q, progress = () => {}) {
   // --- big feathers, for the glider
   W.feathers = []; const FG = () => join(coil([[0, -0.5, 0], [0, 0.6, 0.06]], 0.035, 0xfff6e0, { seg: 6 }), put(ball(0.2, 0.46, 0.05, 0xff8f2b, { seg: 12 }), 0, 0.2, 0.02), put(ball(0.13, 0.26, 0.055, 0xffd23f, { seg: 10 }), 0, 0.02, 0.025));
   [[-52, -26], [38, 56], [88, -34], [-13, -150], [-204, 27]].forEach(([x, z], i) => { const m = mesh(FG(), x, z, { dy: 0.8, s: 1.2 }), y = m.position.y; only(m, F => !F['feather' + (i + 1)]); live(k => { m.rotation.y = Math.floor(k * 12) / 12 * 1.2; m.position.y = y + Math.sin(k * 2 + i) * 0.14; }); W.feathers.push({ x, z, n: i + 1 }); });
+  for (const p of ['town', 'bog', 'wood', 'coast', 'rock', 'peaks', 'star', 'sands', 'mango', 'parrot', 'nut', 'far']) K.props(p);
+  { const b = M.toadstool && makeProp('buoy'); for (const [x, z] of [[134, 20], [142, 52], [178, 60], [208, 40], [262, 100]]) { const m = mesh(b, x, z, { y: 0, shadow: false }); (main.userData.glows ||= []).push([x, 1.9, z]); live(t => { m.position.y = Math.sin(t * 1.1 + x) * 0.18; m.rotation.z = Math.sin(t * 0.8 + z) * 0.12; }); } }
   K.flush();
 
   // lots of small things, drawn together
@@ -303,7 +322,7 @@ export async function buildWorld(scene, Q, progress = () => {}) {
       list.push(M4.compose(new THREE.Vector3(x, h - sink, z), q4.setFromAxisAngle(up, r() * 6.283), new THREE.Vector3(s, s * (0.9 + r() * 0.25), s)).clone());
     }
     const cells = {}; for (const m of list) { const k = Math.floor((m.elements[12] + 360) / 80) + ',' + Math.floor((m.elements[14] + 220) / 80); (cells[k] ||= []).push(m); } // by square, so off-screen ones are skipped
-    for (const k in cells) { const im = new THREE.InstancedMesh(geo, small, cells[k].length); cells[k].forEach((m, i) => im.setMatrixAt(i, m)); im.castShadow = shadow; im.receiveShadow = true; im.computeBoundingSphere(); main.add(im); }
+    for (const k in cells) { const im = new THREE.InstancedMesh(geo, small, cells[k].length); cells[k].forEach((m, i) => im.setMatrixAt(i, m)); im.castShadow = shadow; im.receiveShadow = true; im.computeBoundingSphere(); main.add(im); if (rr < 1.8) { const b = im.boundingSphere; W.lod.push({ o: im, x: b.center.x, z: b.center.z, d: b.radius + (rr < 0.45 ? 34 : rr < 0.8 ? 48 : 85) }); } }
   }
   const all = { x: -5, z: -10, r: 165 }, D = Q.scatter, home = x => x > -150 && x < 200;
   const notBog = (x, z, h) => h < 14 && home(x) && !inSands(x, z) && dist(x, z, BOG) > 40, inTown = (x, z) => dist(x, z, TOWN) < 27;

@@ -2,6 +2,7 @@
 // Every script gets `g`: say(who, ...lines), ask(who, line, options) -> number, remember(id, line), done(id),
 // F (flags that are saved), plus a few actions (see game.js).
 
+import { FOLK, FOLK_SCRIPTS } from './folk.js';
 import { MORE_PEOPLE, ZONE_PEOPLE, MORE_PLACES, MORE_SCRIPTS, PAGES, pageCount, nextHint } from './tale.js';
 
 export const PEOPLE = {
@@ -12,7 +13,7 @@ export const PEOPLE = {
   otto: { name: 'Otto', x: -7, z: 84, ry: 2.8, col: 0x74b84a, trim: 0xffb52b, look: { body: 'round', eyes: 'sleepy', mouth: 'wavy', spots: 1, top: 'none' } },
   bo: { name: 'Skipper Bo', x: 106.5, z: 29.5, ry: -1.2, col: 0xf0705a, trim: 0x2c5fa8, look: { body: 'round', eyes: 'dot', mouth: 'grin', brows: 'bushy', hat: 'beanie', nose: 'button' } },
   isla: { name: 'Isla', x: 9.5, z: -128, ry: 0.4, col: 0xf6f2ea, trim: 0xf0483e, look: { body: 'tall', eyes: 'big', mouth: 'smile', top: 'horns', scarf: 1, nose: 'button' } },
-  ...MORE_PEOPLE, ...ZONE_PEOPLE,
+  ...MORE_PEOPLE, ...ZONE_PEOPLE, ...FOLK,
 };
 
 export const PLACES = [ // shown on the map once you've been near
@@ -22,6 +23,7 @@ export const PLACES = [ // shown on the map once you've been near
 
 const CW = 'wren';
 export const SCRIPTS = {
+  ...FOLK_SCRIPTS,
   async intro(g) {
     await g.say(null, '**Captain Wren** was the greatest explorer in the world.', 'One day she flew off the **edge of the map**.', 'She never came back.', 'That was a year ago. Now the rivers are drying up, and nobody knows why.');
     await g.say('marla', `There you are, ${g.name}! Come and see what the post bird found.`, "It's **Captain Wren's journal**. The pages have been torn out.", 'All that is left is one line. "I know where the water comes from."');
@@ -42,6 +44,7 @@ export const SCRIPTS = {
   },
   async 'person-tam'(g) {
     if (g.F.done) return g.say('tam', 'I dropped a stone in the well this morning. I counted to **one**.', 'Then it splashed me in the face. Best day of my life.');
+    if (g.raining) return g.say('tam', 'Rain? That was **eleven** drops. I counted.', 'That was not a shower. That was a **sneeze**.');
     if (g.F.page1) return g.say('tam', 'All the rivers come from one place? Hmm.', 'My grandad used to say that. Everyone laughed at him.');
     await g.say('tam', 'See this well? I drop a stone in every day and count.', 'Last week I counted to **four** before the splash. Today I counted to **six**.');
     const i = await g.ask('tam', 'So what does that tell you?', ['The water is getting lower', 'The stones are getting smaller', 'You are counting faster']);

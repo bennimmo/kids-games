@@ -10,9 +10,9 @@ function grow(e) {
 export function load() {
   try {
     const d = JSON.parse(localStorage.getItem(KEY)) || {};
-    const list = (Array.isArray(d.list) ? d.list : []).filter(e => e && typeof e.id === 'string').map(e => grow({ ...fresh(), ...e, look: cleanLook(e.look), F: e.F || {}, rides: e.rides || {} }));
+    const list = (Array.isArray(d.list) ? d.list : []).filter(e => e && typeof e.id === 'string').map(e => grow({ ...fresh(), ...e, look: cleanLook(e.look), F: e.F || {}, rides: e.rides || {}, animals: Array.isArray(e.animals) ? e.animals : [] }));
     return { list, prefs: { music: true, ...(d.prefs || {}) } };
   } catch (e) { return { list: [], prefs: { music: true } }; }
 }
 export function store(db) { try { localStorage.setItem(KEY, JSON.stringify(db)); return true; } catch (e) { return false; } }
-export const fresh = () => ({ id: Math.random().toString(36).slice(2, 10), name: '', look: cleanLook(), pos: null, balloon: null, fuel: 0, F: {}, got: [], seen: '', log: [], todo: [], flags: [], rides: {}, at: Date.now() });
+export const fresh = () => ({ id: Math.random().toString(36).slice(2, 10), name: '', look: cleanLook(), pos: null, balloon: null, fuel: 0, F: {}, got: [], seen: '', log: [], todo: [], flags: [], animals: [], rides: {}, at: Date.now() });
