@@ -122,3 +122,32 @@
 @media (max-width: 560px) { .em-box { padding: 24px 20px 78px; } .em-box:has(.em-ans) { padding: 24px 16px 16px; } .em-gas { width: 128px; } .em-right { max-width: 128px; } .em-toast { top: 152px; } .em-card { width: calc(50% - 8px); } }
 .flying .em-toast { top: auto; bottom: 124px; }
 @media (max-height: 480px) { .flying .em-toast { bottom: 98px; } .em-mapp .em-mt { display: none; } .em-mapp .em-mapc { max-height: calc(100vh - 110px); } }
+
+/* the drawing table */
+.em-sk .em-tip { margin: 0; font-size: 20px; font-weight: 700; line-height: 1.25; }
+.em-sk .em-tip b { color: var(--accent); font-weight: 900; }
+.em-sk { bottom: auto; max-height: calc(100% - 28px); box-sizing: border-box; width: min(42%, 420px); }
+.em-sk .em-tabs button { flex: 1 1 0; }
+.em-kinds button { font-size: 15px; padding: 0 4px; }
+.em-pens { grid-template-columns: repeat(6, 1fr); gap: 8px; padding: 4px; }
+.em-pens button { width: 42px; height: 42px; }
+.em-pens button.on { outline-width: 3px; outline-offset: 2px; }
+.em-row2 { display: flex; gap: 8px; } .em-row2 .ui-btn { flex: 1; padding: 0 10px; font-size: 17px; }
+.em-thick { grid-template-columns: repeat(3, 1fr); } .em-thick button { min-height: 44px; }
+.em-bits { display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 8px; }
+.em-bits button { position: relative; aspect-ratio: 1; padding: 0; border: 0; border-radius: 16px; overflow: hidden; background: #3d4460; color: #fff; cursor: pointer; }
+.em-bits button:active { transform: scale(.94); }
+.em-bits img { width: 100%; height: 100%; display: block; }
+.em-bits button:disabled img { opacity: .3; }
+.em-bits small { position: absolute; inset: auto 2px 6px; font-size: 12px; font-weight: 800; }
+.em-tools { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+.em-tools button { height: 46px; border: 0; border-radius: 14px; background: var(--ui-card-hover); color: #fff; font-size: 22px; display: grid; place-items: center; cursor: pointer; }
+.em-mine { width: 100%; flex: none; min-height: 48px; gap: 10px; }
+@media (max-aspect-ratio: 21/20) {
+  .em-sk { top: auto; bottom: 8px; width: auto; height: auto; max-height: 52%; gap: 8px; }
+  .em-sk .em-opts { max-height: 190px; min-height: 84px; }
+  .em-sk .em-tip { font-size: 18px; text-align: center; } .em-sk.picked .em-steps { display: none; } .em-sk.picked { max-height: 56%; }
+  .em-pens { gap: 6px; } .em-pens button { width: 36px; height: 36px; }
+  .em-bits { grid-template-columns: repeat(5, 1fr); }
+}
+@media (max-height: 480px) { .em-sk { gap: 7px; padding: 10px 12px; } .em-sk .em-tip { font-size: 16px; } .em-pens button { width: 30px; height: 30px; } .em-pens { gap: 5px; } .em-sk .em-tabs button { height: 34px; font-size: 14px; } .em-tools button { height: 36px; } .em-sk.picked .em-steps, .em-sk.picked .em-tip { display: none; } .em-thick button { min-height: 34px; } .em-sk .ui-btn { height: 40px; } .em-sk .em-opts { min-height: 70px; } .em-bits { grid-template-columns: repeat(5, 1fr); gap: 6px; } .em-row2 .ui-btn { font-size: 15px; padding: 0 6px; gap: 6px; } }

@@ -75,7 +75,8 @@ Then open http://localhost:8000
 ## Games
 ### 🗺️ The Edge of the Map (`games/edge-of-the-map/`)
 A 3D clay explorer story for ages 7 to 10. Players read everything themselves.
-- Make and name your explorer (up to 8 saved, `eotm-v1` in localStorage), then pick them to carry on. Saves by itself.
+- **Draw** your explorer (`draw.js` puffs the shape up, `sketch.js` is the drawing table): draw a loop, pull out arms and legs, stick on bits (`BITS`), or pick from ready-made parts. Saved as `look.draw`.
+- Name them (up to 8 saved, `eotm-v1` in localStorage), then pick them to carry on. Saves by itself.
 - Tap to walk, drag to look, pinch to zoom. Arrow keys and Space on a computer. No timers, no dying.
 - Story: find Captain Wren's 7 torn-out journal pages. Page 1 is in: balloon by the barn → gas from Bubble Bog → fly to the Snowy Peaks → dig in the right place.
 - Fuel rule: the first fill fixes a ride for good. Each tank is one good trip (`BURN` in `game.js`). Run out and you land, or Pip tows you home.

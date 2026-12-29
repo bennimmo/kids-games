@@ -1,6 +1,7 @@
 // The Edge of the Map: people made of clay (your explorer and everyone you meet).
 import * as THREE from '../../js/vendor/three.module.min.js';
-import { ball, lathe, coil, cone, torus, box, put, join, tint, noise3, clayMaterial, lerp } from './clay.js';
+import { ball, lathe, coil, cone, torus, box, put, join, tint, noise3, clayMaterial } from './clay.js';
+import { buildDrawn, poseDrawn, cleanDraw } from './draw.js';
 
 export const COLORS = [0x2f7fe0, 0x23b5d3, 0x2fbf71, 0x9bd136, 0xffc928, 0xff8f2b, 0xf0483e, 0xff6fa8, 0xa45be0, 0x8a5a3c, 0xf4ead6, 0x4a4f63];
 const css = c => '#' + c.toString(16).padStart(6, '0');
@@ -32,6 +33,7 @@ export function cleanLook(l = {}) {
   for (const k in PARTS) if (PARTS[k].some(p => p[0] === l[k])) o[k] = l[k];
   for (const k of ['color', 'swirl', 'trim']) if (Number.isInteger(l[k]) && l[k] >= (k === 'swirl' ? -1 : 0) && l[k] < COLORS.length) o[k] = l[k];
   for (const k of ['tail', 'spots', 'cheeks', 'scarf', 'goggles', 'pack']) if (k in l) o[k] = l[k] ? 1 : 0;
+  const d = l.draw && cleanDraw(l.draw); if (d) o.draw = d;
   return o;
 }
 
@@ -44,12 +46,26 @@ const SHAPE = {
 const LEG = 0.26;
 export const boil = { value: new THREE.Vector3() };
 let mat = null, shiny = null;
-const material = () => (mat ||= clayMaterial({ scale: 0.62, bump: 0.42, rough: 0.55, boil }));
-const gloss = () => (shiny ||= new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.18 }));
+export const material = () => (mat ||= clayMaterial({ scale: 0.62, bump: 0.42, rough: 0.55, boil }));
+export const gloss = () => (shiny ||= new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.18 }));
+
+// hats, sitting on y = 0 round a head of radius hr
+export function hatParts(k, hr, tr) {
+  const H = [];
+  if (k === 'explorer') H.push(lathe([[hr * 1.65, 0], [hr * 1.85, 0.04], [hr * 1.6, 0.09], [hr * 1.05, 0.1], [hr * 0.98, 0.26], [hr * 0.8, 0.38], [hr * 0.3, 0.41]], 0xd9a860), put(torus(hr * 1.03, 0.04, tr), 0, 0.13, 0));
+  if (k === 'beanie') H.push(lathe([[hr * 1.05, -0.02], [hr * 1.12, 0.06], [hr * 1.0, 0.16], [hr * 0.8, 0.3], [hr * 0.35, 0.4]], tr), put(torus(hr * 1.06, 0.06, 0xfff3dc), 0, 0.03, 0), put(ball(0.1, 0.1, 0.1, 0xfff3dc, { seg: 12 }), 0, 0.45, 0));
+  if (k === 'tophat') H.push(lathe([[hr * 1.4, 0], [hr * 1.55, 0.03], [hr * 1.35, 0.07], [hr * 0.92, 0.09], [hr * 0.9, 0.3], [hr * 0.98, 0.52], [hr * 0.9, 0.56], [hr * 0.3, 0.57]], 0x37324a), put(torus(hr * 0.95, 0.045, tr), 0, 0.13, 0));
+  if (k === 'crown') { H.push(lathe([[hr * 1.0, 0], [hr * 1.08, 0.03], [hr * 1.1, 0.2], [hr * 0.98, 0.21], [hr * 0.96, 0.05]], 0xffc928)); for (let i = 0; i < 6; i++) { const a = i / 6 * 6.283; H.push(put(cone(0.09, 0.2, 0xffc928, { seg: 8 }), Math.cos(a) * hr, 0.17, Math.sin(a) * hr), put(ball(0.045, 0.045, 0.045, i % 2 ? 0xf0483e : 0x2f7fe0, { seg: 8 }), Math.cos(a) * hr, 0.38, Math.sin(a) * hr)); } }
+  if (k === 'pirate') { H.push(lathe([[hr * 1.1, 0], [hr * 1.15, 0.05], [hr * 0.95, 0.22], [hr * 0.5, 0.32]], 0x2c2a38), put(box(hr * 3, 0.42, 0.12, 0x2c2a38, { round: 0.06, warp: (x, y, z) => [x * (1 - y * 0.8), y - Math.abs(x) * 0.18, z] }), 0, 0.02, hr * 0.9), put(ball(0.085, 0.08, 0.04, 0xfff8e8, { seg: 12 }), 0, 0.24, hr * 0.9 + 0.09), coil([[-0.12, 0.09, hr * 0.9 + 0.09], [0.12, 0.17, hr * 0.9 + 0.09]], 0.02, 0xfff8e8, { seg: 6 }), coil([[-0.12, 0.17, hr * 0.9 + 0.09], [0.12, 0.09, hr * 0.9 + 0.09]], 0.02, 0xfff8e8, { seg: 6 })); }
+  if (k === 'propeller') H.push(lathe([[hr * 1.05, 0], [hr * 1.08, 0.05], [hr * 0.9, 0.2], [hr * 0.4, 0.31]], tr, { paint: (x, y, z) => (Math.floor((Math.atan2(z, x) + 3.15) / 1.05) % 2 ? tr : 0xffd23f) }), coil([[0, 0.3, 0], [0, 0.45, 0]], 0.03, 0x4a4f63));
+  return H;
+}
+export function propeller() { const p = new THREE.Mesh(join(put(ball(0.3, 0.03, 0.07, 0xf0483e), 0.22, 0, 0), put(ball(0.3, 0.03, 0.07, 0x2f7fe0), -0.22, 0, 0)), material()); p.castShadow = true; return p; }
 
 // Makes a clay person. Feet at y 0, looking along +z.
 // `col` / `trim` can be given as real colours for townsfolk.
 export function buildPerson(look, { col, trim, shadow = true } = {}) {
+  if (look.draw) return buildDrawn(look.draw);
   const L = look, S = SHAPE[L.body] || SHAPE.drop, c = col ?? COLORS[L.color], c2 = L.swirl >= 0 ? COLORS[L.swirl] : null, tr = trim ?? COLORS[L.trim];
   const root = new THREE.Group(), bodyG = new THREE.Group(); root.add(bodyG); bodyG.position.y = LEG;
   const add = (parent, geo, m = material()) => { const k = new THREE.Mesh(geo, m); k.castShadow = shadow; k.receiveShadow = false; parent.add(k); return k; };
@@ -108,15 +124,10 @@ export function buildPerson(look, { col, trim, shadow = true } = {}) {
 
   // hats sit round the head
   const hatT = L.body === 'drop' ? 0.76 : 0.85, hy = hatT * S.h, hr = Math.max(0.2, rAt(hatT) * 1.04), H = [];
-  if (L.hat === 'explorer') H.push(lathe([[hr * 1.65, 0], [hr * 1.85, 0.04], [hr * 1.6, 0.09], [hr * 1.05, 0.1], [hr * 0.98, 0.26], [hr * 0.8, 0.38], [hr * 0.3, 0.41]], 0xd9a860), put(torus(hr * 1.03, 0.04, tr), 0, 0.13, 0));
-  if (L.hat === 'beanie') H.push(lathe([[hr * 1.05, -0.02], [hr * 1.12, 0.06], [hr * 1.0, 0.16], [hr * 0.8, 0.3], [hr * 0.35, 0.4]], tr), put(torus(hr * 1.06, 0.06, 0xfff3dc), 0, 0.03, 0), put(ball(0.1, 0.1, 0.1, 0xfff3dc, { seg: 12 }), 0, 0.45, 0));
-  if (L.hat === 'tophat') H.push(lathe([[hr * 1.4, 0], [hr * 1.55, 0.03], [hr * 1.35, 0.07], [hr * 0.92, 0.09], [hr * 0.9, 0.3], [hr * 0.98, 0.52], [hr * 0.9, 0.56], [hr * 0.3, 0.57]], 0x37324a), put(torus(hr * 0.95, 0.045, tr), 0, 0.13, 0));
-  if (L.hat === 'crown') { H.push(lathe([[hr * 1.0, 0], [hr * 1.08, 0.03], [hr * 1.1, 0.2], [hr * 0.98, 0.21], [hr * 0.96, 0.05]], 0xffc928)); for (let i = 0; i < 6; i++) { const a = i / 6 * 6.283; H.push(put(cone(0.09, 0.2, 0xffc928, { seg: 8 }), Math.cos(a) * hr, 0.17, Math.sin(a) * hr), put(ball(0.045, 0.045, 0.045, i % 2 ? 0xf0483e : 0x2f7fe0, { seg: 8 }), Math.cos(a) * hr, 0.38, Math.sin(a) * hr)); } }
-  if (L.hat === 'pirate') { H.push(lathe([[hr * 1.1, 0], [hr * 1.15, 0.05], [hr * 0.95, 0.22], [hr * 0.5, 0.32]], 0x2c2a38), put(box(hr * 3, 0.42, 0.12, 0x2c2a38, { round: 0.06, warp: (x, y, z) => [x * (1 - y * 0.8), y - Math.abs(x) * 0.18, z] }), 0, 0.02, hr * 0.9), put(ball(0.085, 0.08, 0.04, 0xfff8e8, { seg: 12 }), 0, 0.24, hr * 0.9 + 0.09), coil([[-0.12, 0.09, hr * 0.9 + 0.09], [0.12, 0.17, hr * 0.9 + 0.09]], 0.02, 0xfff8e8, { seg: 6 }), coil([[-0.12, 0.17, hr * 0.9 + 0.09], [0.12, 0.09, hr * 0.9 + 0.09]], 0.02, 0xfff8e8, { seg: 6 })); }
-  if (L.hat === 'propeller') H.push(lathe([[hr * 1.05, 0], [hr * 1.08, 0.05], [hr * 0.9, 0.2], [hr * 0.4, 0.31]], tr, { paint: (x, y, z) => (Math.floor((Math.atan2(z, x) + 3.15) / 1.05) % 2 ? tr : 0xffd23f) }), coil([[0, 0.3, 0], [0, 0.45, 0]], 0.03, 0x4a4f63));
+  H.push(...hatParts(L.hat, hr, tr));
   if (H.length) { const m = add(bodyG, join(H)); m.position.set(hx + (L.body === 'drop' ? -0.02 : 0), hy, 0); if (L.body === 'drop') m.rotation.z = 0.12; }
   let prop = null;
-  if (L.hat === 'propeller') { prop = add(bodyG, join(put(ball(0.3, 0.03, 0.07, 0xf0483e), 0.22, 0, 0), put(ball(0.3, 0.03, 0.07, 0x2f7fe0), -0.22, 0, 0))); prop.position.set(hx, hy + 0.48, 0); }
+  if (L.hat === 'propeller') { prop = propeller(); bodyG.add(prop); prop.position.set(hx, hy + 0.48, 0); }
 
   // things you wear
   const sy = (L.body === 'tall' ? 0.52 : L.body === 'drop' ? 0.24 : 0.3), sr = rAt(sy);
@@ -139,6 +150,7 @@ export function buildPerson(look, { col, trim, shadow = true } = {}) {
 
 // Moves arms and legs, 12 poses a second like stop-motion. speed 0..1
 export function posePerson(p, time, { speed = 0, cheer = 0, talk = 0, off = 0, hold = false } = {}) {
+  if (p.userData.drawn) return poseDrawn(p, time, { speed, cheer, talk, off });
   const u = p.userData, t = Math.floor((time + off) * 12) / 12;
   const w = Math.sin(t * 11) * speed, b = Math.abs(Math.cos(t * 11)) * speed, br = Math.sin(t * 2.2);
   u.legs[0].rotation.x = w * 0.85; u.legs[1].rotation.x = -w * 0.85;

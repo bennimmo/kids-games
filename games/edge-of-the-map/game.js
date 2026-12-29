@@ -10,6 +10,7 @@ import { clayMaterial, box, ball, put, join, clamp, lerp, smooth } from './clay.
 import { PARTS, TOGGLES, COLORS, BLUE, swatch, randomLook, cleanLook, buildPerson, posePerson, disposePerson, boil } from './explorer.js';
 import { buildWorld, ground, slope, canStand, isSea, BOUNDS, BARN, PEAKS, ROCK, TREASURES } from './world.js';
 import { PEOPLE, PLACES, SCRIPTS, PAGE_ONE } from './story.js';
+import { openSketch } from './sketch.js';
 import { load, store, fresh, MAX } from './save.js';
 
 const PARAMS = new URLSearchParams(location.search);
@@ -68,6 +69,7 @@ export function mount(stage) {
   }
   // the maker's panel covers part of the screen: keep the doll in the middle of what's left
   function frameRoom() {
+    if (sk) return sk.frameUp();
     const w = root.clientWidth || innerWidth, h = root.clientHeight || innerHeight, tall = w < h * 1.05;
     rcam.fov = tall ? 42 : 32;
     if (mode === 'maker') tall ? rcam.setViewOffset(w, h, 0, h * 0.27, w, h) : rcam.setViewOffset(w, h, w * 0.22, 0, w, h); else rcam.clearViewOffset();
@@ -109,7 +111,7 @@ export function mount(stage) {
     if (!list.length) {
       showDoll(cleanLook(BLUE));
       ui.innerHTML = `<div class="em-title"><h1>The Edge<br>of the Map</h1><button class="ui-btn primary big em-new">${icon('play')}Make your explorer</button></div>`;
-      return click($('.em-new'), () => { sound.pop(); openMaker(null); });
+      return click($('.em-new'), () => { sound.pop(); openDraw(null); });
     }
     ui.innerHTML = `<div class="ui-overlay em-shelf"><div class="ui-panel wide"><div class="ui-kicker">The Edge of the Map</div><h1 class="ui-title">Who's exploring?</h1>
       <div class="em-cards">${list.map(e => `<button class="em-card" data-id="${e.id}"><img src="${thumb(e.look)}" alt=""><b>${esc(e.name)}</b><small>${e.F.page1 ? 1 : 0} of 7 pages · ${e.got.length} treasure${e.got.length === 1 ? '' : 's'}</small>${editing ? `<i class="em-del">${icon('trash')}</i>` : ''}</button>`).join('')}
@@ -120,7 +122,7 @@ export function mount(stage) {
       if (!editing) return startPlay(e);
       ask2(`Remove ${e.name} for ever?`, 'Their map and treasures will be gone.', 'Remove', () => { db.list = db.list.filter(q => q !== e); store(db); showShelf(db.list.length > 0); }, () => showShelf(true));
     }));
-    click($('.em-add'), () => { sound.pop(); openMaker(null); });
+    click($('.em-add'), () => { sound.pop(); openDraw(null); });
     click($('.em-edit'), () => showShelf(!editing));
   }
   function ask2(title, sub, yes, onYes, onNo) {
@@ -129,10 +131,21 @@ export function mount(stage) {
   }
 
   // ---------------------------------------------------------------- make your explorer
-  function openMaker(who) {
-    const back = mode === 'play', E = who || fresh(), have = E.got.length; let L = { ...E.look }, tab = 'clay';
+  let sk = null; // the drawing table, when it's open
+  const shut = () => { if (sk) { sk.close(); sk = null; } };
+  function backToGame() { shut(); ui.innerHTML = ''; mode = 'play'; frameRoom(); buildHud(); }
+  function openDraw(who, draw = null, inGame = mode === 'play') {
+    shut(); const E = who || fresh(); mode = 'maker'; hud.innerHTML = ''; showDoll(null); held.clear(); goal = null;
+    sk = openSketch({ renderer, canvas, cam: rcam, root, ui, draw: draw || E.look.draw, treasures: E.got.length, nextLabel: inGame ? 'Done' : 'Next', resize,
+      back: () => { sound.pop(); if (inGame) backToGame(); else { shut(); showShelf(); } },
+      parts: () => { sound.pop(); shut(); const { draw: _, ...L } = E.look; E.look = cleanLook(L); openMaker(E, inGame); },
+      done: d => { shut(); if (!inGame) { E.look = cleanLook({ color: d.c, draw: d }); return openMaker(E, false, 'name'); } E.look = cleanLook({ ...E.look, color: d.c, draw: d }); sound.win(); dressHero(); backToGame(); syncTank(); save(); } });
+    resize();
+  }
+  function openMaker(who, back = mode === 'play', start = 'clay') {
+    const E = who || fresh(), have = E.got.length, drawn = !!E.look.draw; let L = { ...E.look }, tab = start;
     mode = 'maker'; hud.innerHTML = ''; showDoll(L); frameRoom(); spin = 0.2;
-    const TABS = [['clay', 'Clay'], ['body', 'Body'], ['face', 'Face'], ['extras', 'Extras'], ['clothes', 'Clothes'], ['name', 'Name']];
+    const TABS = [['clay', 'Clay'], ['body', 'Body'], ['face', 'Face'], ['extras', 'Extras'], ['clothes', 'Clothes'], ['name', 'Name']].filter(t => !drawn || t[0] === 'name');
     ui.innerHTML = `<div class="em-maker"><div class="em-tabs">${TABS.map(t => `<button data-t="${t[0]}">${t[1]}</button>`).join('')}</div><div class="em-opts"></div>
       <div class="em-foot"><button class="ui-btn ghost em-back">${icon('back')}Back</button><button class="ui-btn round em-dice" aria-label="Surprise me">${icon('dice')}</button><button class="ui-btn primary em-next">Next</button></div></div>`;
     const opts = $('.em-opts');
@@ -143,7 +156,7 @@ export function mount(stage) {
     function draw() {
       const top = opts.scrollTop;
       $$('.em-tabs button').forEach(b => b.classList.toggle('on', b.dataset.t === tab));
-      opts.innerHTML = tab === 'clay' ? dots('color', 'Pick your clay') + dots('swirl', 'Squash in another colour', true)
+      opts.innerHTML = tab === 'clay' ? `<button class="ui-btn em-mine">${ICON.pencil}Draw my own</button>` + dots('color', 'Pick your clay') + dots('swirl', 'Squash in another colour', true)
         : tab === 'body' ? picks('body', 'Shape')
           : tab === 'face' ? picks('eyes', 'Eyes') + picks('mouth', 'Mouth') + picks('nose', 'Nose') + picks('brows', 'Eyebrows')
             : tab === 'extras' ? picks('top', 'On your head') + tog('extras', 'More')
@@ -152,15 +165,17 @@ export function mount(stage) {
       opts.scrollTop = top;
       $('.em-next').innerHTML = tab === 'name' ? (back ? 'Done' : `${icon('play')}Go exploring`) : back ? 'Done' : 'Next';
       const inp = $('.em-name'); if (inp) { inp.value = E.name; const ok = () => { E.name = inp.value.replace(/\s+/g, ' ').trimStart().slice(0, 14); $('.em-next').disabled = !E.name.trim(); }; inp.addEventListener('input', ok); inp.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter' && E.name.trim()) { inp.blur(); next(); } }); ok(); if (!TOUCH) inp.focus(); } else $('.em-next').disabled = false;
+      click($('.em-mine'), () => { sound.pop(); openDraw(E, null, back); });
       $$('[data-k]', opts).forEach(b => click(b, () => { L[b.dataset.k] = b.dataset.v; change(); }));
       $$('[data-tg]', opts).forEach(b => click(b, () => { L[b.dataset.tg] = L[b.dataset.tg] ? 0 : 1; change(); }));
       $$('[data-c]', opts).forEach(b => click(b, () => { L[b.dataset.c] = +b.dataset.v; change(); }));
     }
-    const finish = () => { E.name = E.name.trim() || 'Blue'; E.look = cleanLook(L); sound.win(); ui.innerHTML = ''; if (back) { dressHero(); mode = 'play'; frameRoom(); buildHud(); save(); } else startPlay(E); };
+    const finish = () => { E.name = E.name.trim() || 'Blue'; E.look = cleanLook(L); sound.win(); ui.innerHTML = ''; if (back) { dressHero(); backToGame(); syncTank(); save(); } else startPlay(E); };
     const next = () => { if (back || tab === 'name') return finish(); tab = TABS[TABS.findIndex(t => t[0] === tab) + 1][0]; opts.scrollTop = 0; sound.pop(); draw(); };
     $$('.em-tabs button').forEach(b => click(b, () => { tab = b.dataset.t; opts.scrollTop = 0; sound.pop(); draw(); }));
     click($('.em-next'), next); click($('.em-dice'), () => { L = randomLook(have); change(); });
-    click($('.em-back'), () => { if (back) { ui.innerHTML = ''; mode = 'play'; frameRoom(); buildHud(); } else showShelf(); });
+    click($('.em-back'), () => { if (drawn) openDraw(E, null, back); else if (back) backToGame(); else showShelf(); });
+    if (drawn) { $('.em-dice').remove(); $('.em-tabs').remove(); }
     draw();
   }
 
@@ -188,7 +203,7 @@ export function mount(stage) {
   }
   function syncTank() { // lying by the barn, or carried
     const m = world.tank, has = !!me.F.tank;
-    if (has) { hero.userData.bodyG.add(m); m.position.set(0.55, 0.35, -0.35); m.scale.setScalar(0.8); m.rotation.set(0, 0, -0.15); }
+    if (has) { const [x, y, z, s] = hero.userData.tank || [0.55, 0.35, -0.35, 0.8]; hero.userData.bodyG.add(m); m.position.set(x, y, z); m.scale.setScalar(s); m.rotation.set(0, 0, -0.15); }
     else { scene.add(m); m.position.set(BARN.x + 3, ground(BARN.x + 3, BARN.z + 2.4), BARN.z + 2.4); m.scale.setScalar(1.25); m.rotation.set(0, 0, 0); }
   }
 
@@ -236,7 +251,7 @@ export function mount(stage) {
     fx: k => ({ get: sound.pop, win: sound.win, bang: () => { sound.tone(90, 0.4, 'sawtooth', 0.3, 40); sound.noise(0.5, 700, 0.5); shake = 0.6; }, sink: sound.squelch, dig: sound.squelch }[k] || sound.pop)(),
     cheer() { cheerT = 1.8; },
     dig(id) { const t = world.things.find(q => q.id === id); face(t.x, t.z); },
-    openMuseum, openMaker: () => { later = () => openMaker(me); },
+    openMuseum, openMaker: () => { later = () => (me.look.draw ? openDraw(me) : openMaker(me)); },
     showPage: p => new Promise(ok => showPage(p, ok)),
     theEnd: () => card('To be continued', 'You found page 1 of 7!', `More places, more rides and more pages are on the way. There is still plenty to find here. You have ${me.got.length} of ${TREASURES.length} treasures.`, 'Keep exploring'),
     async fillBalloon() {
@@ -410,14 +425,16 @@ export function mount(stage) {
   // ---------------------------------------------------------------- fingers, mouse, keys
   const ptr = new Map(); let drag = null, pinch = 0;
   const ray = new THREE.Raycaster(), v2 = new THREE.Vector2(), v3 = new THREE.Vector3();
-  canvas.addEventListener('pointerdown', e => { ptr.set(e.pointerId, e); try { canvas.setPointerCapture(e.pointerId); } catch (x) { /* */ } if (ptr.size === 1) drag = { x: e.clientX, y: e.clientY, far: 0, t: performance.now() }; else { drag = null; pinch = 0; } });
+  canvas.addEventListener('pointerdown', e => { if (sk) { if (skP !== null) return; skP = e.pointerId; try { canvas.setPointerCapture(skP); } catch (x) { /* */ } return sk.down(e); } ptr.set(e.pointerId, e); try { canvas.setPointerCapture(e.pointerId); } catch (x) { /* */ } if (ptr.size === 1) drag = { x: e.clientX, y: e.clientY, far: 0, t: performance.now() }; else { drag = null; pinch = 0; } });
   canvas.addEventListener('pointermove', e => {
+    if (sk) { if (e.pointerId === skP) for (const q of (e.getCoalescedEvents ? e.getCoalescedEvents() : [])) sk.move(q); if (e.pointerId === skP) sk.move(e); return; }
     const o = ptr.get(e.pointerId); if (!o) return; const dx = e.clientX - o.clientX, dy = e.clientY - o.clientY; ptr.set(e.pointerId, e);
     if (mode === 'maker' || mode === 'shelf') { spin += dx * 0.012; return; }
     if (ptr.size === 2) { const [a, b] = [...ptr.values()], d = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY); if (pinch) view.dist = clamp(view.dist * pinch / d, 6, 26); pinch = d; return; }
     if (drag) { drag.far += Math.hypot(dx, dy); if (drag.far > 9) { view.yaw -= dx * 0.0065; view.pitch = clamp(view.pitch + dy * 0.004, 0.12, 1.2); view.touched = T; } }
   });
-  const up = e => { const had = ptr.delete(e.pointerId); pinch = 0; if (had && drag && drag.far <= 9 && performance.now() - drag.t < 600 && e.type === 'pointerup' && mode === 'play') tapAt(e.clientX, e.clientY); if (!ptr.size) drag = null; };
+  let skP = null;
+  const up = e => { if (e.pointerId === skP) { skP = null; if (sk) return sk.up(e.type === 'pointercancel'); } const had = ptr.delete(e.pointerId); pinch = 0; if (had && drag && drag.far <= 9 && performance.now() - drag.t < 600 && e.type === 'pointerup' && mode === 'play') tapAt(e.clientX, e.clientY); if (!ptr.size) drag = null; };
   canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up);
   canvas.addEventListener('wheel', e => { e.preventDefault(); view.dist = clamp(view.dist * (1 + e.deltaY * 0.001), 6, 26); }, { passive: false });
   function tapAt(cx, cy) {
@@ -452,9 +469,9 @@ export function mount(stage) {
       if (!paused) tick(dt); renderer.render(scene, cam);
       // too slow? make it lighter
       if (raw < 0.3 && !PARAMS.has('eq')) { slow.n++; slow.t += raw; if (slow.n >= 100) { const a = slow.t / slow.n; slow.n = slow.t = 0; if (a > 0.03 && slow.lv < 3) { slow.lv++; if (slow.lv === 1) dpr = Math.min(dpr, 1); if (slow.lv === 2) { sun.castShadow = false; } if (slow.lv === 3) dpr = 0.75; resize(); } } }
-    } else {
+    } else if (sk) { sk.frame(dt); renderer.render(sk.scene, rcam); } else {
       squish = Math.max(0, squish - dt * 2.6); if (doll) { const s = Math.sin(squish * 9) * squish * 0.22; doll.scale.set(1 + s, 1 - s, 1 + s); doll.rotation.y = lerpA(doll.rotation.y, 0.25 + spin, dt * 8); posePerson(doll, T); doll.position.x = mode === 'shelf' && rcam.aspect > 1.05 ? 1.15 : 0; }
-      const tl = rcam.aspect < 1.05; rcam.position.set(0, 2.1, tl ? 7.6 : 6.6); rcam.lookAt(0, mode === 'shelf' && tl ? 1.7 : 1.05, 0); renderer.render(room, rcam);
+      const tl = rcam.aspect < 1.05; rcam.up.set(0, 1, 0); rcam.position.set(0, 2.1, tl ? 7.6 : 6.6); rcam.lookAt(0, mode === 'shelf' && tl ? 1.7 : 1.05, 0); renderer.render(room, rcam);
     }
   }
   function tick(dt) {
@@ -491,15 +508,16 @@ export function mount(stage) {
       world = w; if (waiting) { const e = waiting; waiting = null; startPlay(e); }
     } catch (e) { console.error(e); ui.innerHTML = '<div class="ui-overlay"><div class="ui-panel"><h2 class="ui-title">Something went wrong</h2><p class="ui-sub">Go back to the menu and try again.</p></div></div>'; }
   })();
-  if (PARAMS.has('eotm')) window.__eotm = { THREE, scene, cam, view, renderer, get me() { return me; }, get hero() { return hero; }, get world() { return world; }, get fly() { return fly; }, get busy() { return busy; }, get goal() { return goal; }, get near() { return near && near.id; }, setBurn: v => { burn = v; }, go: (x, z) => { goal = { x, z }; stuck = 0; }, tp: (x, z) => { hero.position.set(x, ground(x, z), z); view.at.copy(hero.position); }, tick, startPlay, ground, canStand };
+  if (PARAMS.has('eotm')) window.__eotm = { THREE, scene, cam, rcam, view, renderer, get me() { return me; }, get sk() { return sk; }, get hero() { return hero; }, get world() { return world; }, get fly() { return fly; }, get busy() { return busy; }, get goal() { return goal; }, get near() { return near && near.id; }, setBurn: v => { burn = v; }, go: (x, z) => { goal = { x, z }; stuck = 0; }, tp: (x, z) => { hero.position.set(x, ground(x, z), z); view.at.copy(hero.position); }, tick, startPlay, ground, canStand };
 
   return () => {
-    save(); alive = false; cancelAnimationFrame(raf); ro.disconnect(); music.pause(); music.src = '';
+    save(); shut(); alive = false; cancelAnimationFrame(raf); ro.disconnect(); music.pause(); music.src = '';
     removeEventListener('keydown', onKey); removeEventListener('keyup', onKey); removeEventListener('blur', blur); document.removeEventListener('visibilitychange', onHide);
     for (const s of [scene, room]) s.traverse(o => { if (o.geometry) o.geometry.dispose(); }); renderer.dispose(); renderer.forceContextLoss(); css.remove();
   };
 }
 const ICON = {
+  pencil: '<svg class="ic" viewBox="0 0 24 24"><path d="M4 20l1.500-5L16 4.500l3.500 3.500L9 18.500z"/></svg>',
   map: '<svg class="ic" viewBox="0 0 24 24"><path d="M3.5 6.5 9 4l6 2.5L20.5 4v13.5L15 20l-6-2.5L3.5 20z"/><path d="M9 4v13.5M15 6.5V20"/></svg>',
   book: '<svg class="ic" viewBox="0 0 24 24"><path d="M12 6.5C10 4.8 7 4.5 3.5 5v13.5c3.5-.5 6.5-.2 8.5 1.5 2-1.700 5-2 8.500-1.500V5C17 4.500 14 4.800 12 6.500zM12 6.500V20"/></svg>',
   flame: '<svg class="ic" viewBox="0 0 24 24"><path d="M12 3c.8 3.600 5.500 5.600 5.500 11a5.500 5.500 0 0 1-11 0c0-2.300 1.200-3.600 2.200-4.800.4 1.600 1.200 2.300 1.900 2.600C10.200 8.600 10.500 5.500 12 3z"/></svg>',
