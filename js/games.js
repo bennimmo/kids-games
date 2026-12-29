@@ -8,6 +8,14 @@ export const AGES = [
 // To add a game: make a folder in /games with a game.js, then add it here.
 export const GAMES = [
   {
+    id: 'edge-of-the-map',
+    age: 'big',
+    name: 'The Edge of the Map',
+    icon: '🗺️',
+    color: '#4fc3d9',
+    load: () => import('../games/edge-of-the-map/game.js'),
+  },
+  {
     id: 'apex-hunter',
     age: 'big',
     name: 'Apex Hunter',

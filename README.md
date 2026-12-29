@@ -73,6 +73,18 @@ Then open http://localhost:8000
 - Code: `js/engine/together.js` (button, invites, lobby strip, ready helpers). Invite = `players/<uid>_i` in the friend group (`friends.js`). Pop-up in `js/friends-ui.js`. Player entries in game rooms carry `{ name, face, ready }`.
 
 ## Games
+### 🗺️ The Edge of the Map (`games/edge-of-the-map/`)
+A 3D clay explorer story for ages 7 to 10. Players read everything themselves.
+- Make and name your explorer (up to 8 saved, `eotm-v1` in localStorage), then pick them to carry on. Saves by itself.
+- Tap to walk, drag to look, pinch to zoom. Arrow keys and Space on a computer. No timers, no dying.
+- Story: find Captain Wren's 7 torn-out journal pages. Page 1 is in: balloon by the barn → gas from Bubble Bog → fly to the Snowy Peaks → dig in the right place.
+- Fuel rule: the first fill fixes a ride for good. Each tank is one good trip (`BURN` in `game.js`). Run out and you land, or Pip tows you home.
+- Wind: low blows east (coast, Lookout Rock), high blows north (peaks).
+- 12 treasures for the museum. 3, 6 and 10 unlock hats.
+- The car, boat and mine cart are there to find and remember. They don't work yet.
+- Files: `story.js` (all words and puzzles), `world.js` (land and models), `explorer.js`, `clay.js` (clay look), `save.js`, `game.js`.
+- Testing: `?eotm=1` adds `window.__eotm`; `?eq=low|mid|high` fixes the quality.
+
 ### 🏎️ Apex Hunter (`games/apex-hunter/`)
 - Learn the racing line on real tracks. Pick your car, pick a track, pick a corner, draw your line with a finger. The line starts at the green dot (the best line out of the last bit). Draw it in bits: lift your finger, move the map (two fingers or ✋), carry on. Undo takes off the last bit.
 - Two cars (`line.js` `CARS`): F1 car (800 kg, 750 kW, downforce, drag) on the race tracks, and E-kart (Rotax E10 Mini: 7.5 kW electric, 116 kg with a 40 kg driver, weight shift and inside-wheel lift; grip set so Shenington comes out at the real 54.0 s lap) on the kart tracks. Picking a car picks the tracks.
