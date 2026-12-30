@@ -102,10 +102,10 @@ export function makeRides(X) {
   function turnCam(to, dt, k) { const v = X.view, d = ((to - v.yaw + Math.PI) % 6.2832 + 6.2832) % 6.2832 - Math.PI; v.yaw += d * Math.min(1, dt * k); }
   // a place to put your feet
   function spot(x, z, r0, r1) { for (let d = r0; d <= r1; d += 0.6) for (let i = 0; i < 20; i++) { const a = i * 0.314 * 1.0 + d, q = x + Math.sin(a) * d, w = z + Math.cos(a) * d; if (canStand(q, w) && slope(q, w) < 0.9 && !world.colliders.some(c => c.r > 0 && Math.hypot(c.x - q, c.z - w) < c.r + 0.45)) return [q, w]; } return null; }
-  function hop(force) {
+  function hop(force, quick) {
     const r = on; if (!r) return false; if (r.jump > 0) return false; const sea = r.D.kind === 'sea', p = spot(r.x, r.z, r.D.r + 0.9, sea ? 13 : 9);
     if (!p) { if (!force) X.toast(sea ? 'Get closer to **land** first.' : 'There is no room to hop off here.'); if (!force) return false; }
-    on = null; r.col.r = r.D.r; X.hero.visible = true; X.hero.rotation.set(0, r.ry, 0); park(r, r.x, r.z, r.ry); if (r.id === 'sledge') park(r, ...r.D.home()); const q = p || [r.x, r.z]; X.hero.position.set(q[0], ground(...q), q[1]); X.view.dist = 11; X.view.pitch = 0.46; X.hud(null); sound.pop(); X.landed(); return true;
+    on = null; r.col.r = r.D.r; X.hero.visible = true; X.hero.rotation.set(0, r.ry, 0); if (r.D.hide) X.hero.position.set(r.x, r.y + 1.6, r.z); park(r, r.x, r.z, r.ry); if (r.id === 'sledge') park(r, ...r.D.home()); const q = p || [r.x, r.z]; X.view.dist = 11; X.view.pitch = 0.46; X.hud(null); if (quick || !X.leap) { X.hero.position.set(q[0], ground(...q), q[1]); X.landed(); } else X.leap(q); return true;
   }
 
   // ---------------------------------------------------------------- gliding
@@ -147,5 +147,5 @@ export function makeRides(X) {
   }
   // out at sea: the whale and boat bob while they wait
   function idle(t) { const k = Math.floor(t * 12) / 12; for (const id of ['boat', 'whale']) { const r = R[id]; if (r !== on && (id === 'whale' || isSea(r.x, r.z))) { r.y = level(r); pose(r, Math.sin(k * 1.2) * 0.03, Math.sin(k) * 0.04, Math.sin(k * 1.5) * 0.12); } } if (on !== R.subdeep) pose(R.subdeep, 0, 0, Math.sin(k * 1.4) * 0.15); }
-  return { R, start, hop, reset, park, step: step1, idle, glide, ride, spot, puff, get on() { return on && on.id; }, get rail() { return rail; }, get air() { return air; }, jump() { if (on && on.D.jump && !(on.jump > 0) && on.v > 2) { on.jump = 1.5; sound.whoosh(); } else if (on) X.toast('Get up some **speed** first.'); }, stop() { on = null; rail = null; air = null; glider.visible = false; for (const id in R) R[id].col.r = R[id].D.if && !R[id].D.if(X.F) ? -1 : R[id].D.r; X.hero.visible = true; X.hero.rotation.set(0, X.hero.rotation.y, 0); }, ready: () => X.F.glider_ok && !zoneAt(X.hero.position.x) && X.hero.position.y > 15.5 };
+  return { seatOf(id) { const r = R[id], [a, b, c] = r.D.seat, s = Math.sin(r.ry), q = Math.cos(r.ry); return [r.x + a * q + c * s, r.y + b + (r.D.hide ? 1.4 : 0), r.z - a * s + c * q, r.ry]; }, R, start, hop, reset, park, step: step1, idle, glide, ride, spot, puff, get on() { return on && on.id; }, get rail() { return rail; }, get air() { return air; }, jump() { if (on && on.D.jump && !(on.jump > 0) && on.v > 2) { on.jump = 1.5; sound.whoosh(); } else if (on) X.toast('Get up some **speed** first.'); }, stop() { on = null; rail = null; air = null; glider.visible = false; for (const id in R) R[id].col.r = R[id].D.if && !R[id].D.if(X.F) ? -1 : R[id].D.r; X.hero.visible = true; X.hero.rotation.set(0, X.hero.rotation.y, 0); }, ready: () => X.F.glider_ok && !zoneAt(X.hero.position.x) && X.hero.position.y > 15.5 };
 }

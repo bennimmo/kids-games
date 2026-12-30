@@ -153,11 +153,11 @@ export function buildPerson(look, { col, trim, shadow = true } = {}) {
 }
 
 // Moves arms and legs, 12 poses a second like stop-motion. speed 0..1
-export function posePerson(p, time, { speed = 0, cheer = 0, talk = 0, off = 0, hold = false } = {}) {
-  if (p.userData.drawn) return poseDrawn(p, time, { speed, cheer, talk, off });
+export function posePerson(p, time, { speed = 0, cheer = 0, talk = 0, off = 0, hold = false, sit = 0 } = {}) {
+  if (p.userData.drawn) return poseDrawn(p, time, { speed, cheer, talk, off, sit });
   const u = p.userData, t = Math.floor((time + off) * 12) / 12;
   const w = Math.sin(t * 11) * speed, b = Math.abs(Math.cos(t * 11)) * speed, br = Math.sin(t * 2.2);
-  u.legs[0].rotation.x = w * 0.85; u.legs[1].rotation.x = -w * 0.85;
+  u.legs[0].rotation.x = w * 0.85 - sit * 1.4; u.legs[1].rotation.x = -w * 0.85 - sit * 1.4;
   u.arms[0].rotation.x = -w * 0.8; u.arms[1].rotation.x = w * 0.8;
   const up = Math.max(cheer * (2.3 + Math.sin(t * 16) * 0.25), hold ? 2.4 : 0);
   const wave = talk * (0.5 + Math.sin(t * 7) * 0.4);

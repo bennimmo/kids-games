@@ -88,6 +88,8 @@ A 3D clay explorer story for ages 7 to 10. Players read everything themselves.
 - 45 animals to spot (`animals.js`), some only by day or night. They fill the Animals page in the journal.
 - `props.js` = about 90 small objects and where they stand. `folk.js` = 20 extra people and what they say by day, at night and in the rain.
 - To stay quick, small things far away are hidden, and quality drops by itself on slow phones.
+- Real actions (`acts.js`): about 40 things to do for real, like the slide, swing, see-saw, helter-skelter, roundabout, cannon, fishing, snowballs and hammock. You climb in and out of every ride.
+- Bag (`bag.js`, button on the left or key B): things to use, things used, fuel left, treasures and catches (12 to fish up).
 - Files: `story.js` + `tale.js` (words and puzzles), `land.js` (ground shape and colours), `world.js` (outdoors), `zones.js`, `rides.js`, `more.js` (models), `explorer.js`, `clay.js` (clay look), `save.js` (also moves old saves onto the bigger map), `game.js`.
 - Not in yet: playing together.
 - Testing: `?eotm=1` adds `window.__eotm`; `?eq=low|mid|high` fixes the quality. `__eotm.life.setClock(0.8)` = night, `__eotm.life.weather('rain')`.

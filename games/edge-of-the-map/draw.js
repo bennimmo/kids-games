@@ -207,11 +207,11 @@ export function buildDrawn(d, { edit = false } = {}) {
   return root;
 }
 
-export function poseDrawn(p, time, { speed = 0, cheer = 0, talk = 0, off = 0 } = {}) {
+export function poseDrawn(p, time, { speed = 0, cheer = 0, talk = 0, off = 0, sit = 0 } = {}) {
   const u = p.userData, t = Math.floor((time + off) * 12) / 12, w = Math.sin(t * 11) * speed, br = Math.sin(t * 2.2), b = Math.abs(Math.cos(t * 11)) * speed; let n = 0;
   for (const g of u.limbs) {
     const { kind, side, lift } = g.userData;
-    if (kind === 'leg') g.rotation.x = (n++ % 2 ? -1 : 1) * w * 0.8;
+    if (kind === 'leg') g.rotation.x = (n++ % 2 ? -1 : 1) * w * 0.8 - sit * 1.4;
     else if (kind === 'arm') { g.rotation.x = side * w * 0.55 * (lift / 2.5); g.rotation.z = side * (cheer * (lift + Math.sin(t * 16) * 0.25) + br * 0.05 + (side > 0 ? talk * (0.4 + Math.sin(t * 7) * 0.3) * Math.min(1, lift) : 0)); }
     else g.rotation.z = Math.sin(t * 2.2 + side) * 0.05 + w * 0.12;
   }

@@ -135,7 +135,7 @@ export const MORE_SCRIPTS = {
     if (g.F.done) return g.say('bun', 'Real water! Do you know what that means? **Real bread!**', 'I named a bun after you. It has a hat.');
     await g.say('bun', 'Fresh rocks! Get your fresh rocks!', "They were meant to be buns. There's not enough **water** to make them soft.");
     const i = await g.ask('bun', 'What can I get you?', ['One rock, please', 'Heard any news?']);
-    if (i === 0) await g.say('bun', 'Good choice. Keep it in your pocket. Do **not** bite it.');
+    if (i === 0) { g.F.rockbun = (g.F.rockbun || 0) + 1; g.fx('get'); await g.say('bun', 'Good choice. Keep it in your **bag**. Do **not** bite it.'); }
     else await g.say('bun', g.F.car_ok ? 'Somebody saw a camel hiding from her owner, out in the sands.' : "Fitz can't open his garage. He gave his last can of **petrol** away, the silly sausage.");
   },
   async 'person-dot'(g) { await g.say('dot', g.F.done ? "I'm going to be an explorer too. I've already found my shoe." : "Can't stop! I'm **it**!", g.F.done ? 'And there was a frog in it!' : "I don't know who else is playing. I've been **it** since Tuesday."); },
@@ -241,7 +241,7 @@ export const MORE_SCRIPTS = {
     if (i === 2) { if (!F.fish) { F.fish = 1; g.fx('get'); g.remember('fish', 'A bucket of fish from Granny Kelp. Somebody very big might like it.'); await g.say('kelp', 'Take a **bucket**. Take two. I caught them for a friend.', "He's blue. He's bigger than your house. He swims off **Wreck Coast**."); } else await g.say('kelp', "He likes it when you **splash** the water first."); }
     if (i === 3) await g.say('kelp', 'Suit yourself. Mind the mangoes. They drop.');
   },
-  async mango(g) { await g.say(null, 'You pick a ripe **mango**. It is the size of your head.', 'It is now **on** your head. You did not think this through.'); },
+  async mango(g) { g.F.mango = (g.F.mango || 0) + 1; await g.say(null, 'You pick a ripe **mango**. It is the size of your head.', 'It is now **on** your head. You did not think this through.'); },
   async 'person-twig'(g) {
     const F = g.F; if (F.wheel) return g.say('twig', 'Coconut juice for everybody! Thanks to you!', 'I sit on the **floor** now. It is fine. It was a rubbish chair.');
     await g.say('twig', "Welcome to Coconut Isle! I've built a machine that makes juice. It makes a **mess**.", "I have put it together eleven times. It goes **bang** every time."); if ((await g.ask('twig', 'The instructions are stuck on the side. Can you read them?', ['I will have a look', 'Maybe later'])) === 1) return;

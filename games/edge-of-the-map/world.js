@@ -6,7 +6,7 @@ import { buildPerson, BLUE } from './explorer.js';
 import { PEOPLE } from './story.js';
 import { MORE_TREASURES } from './tale.js';
 import * as M from './more.js';
-import { PUT, makeProp } from './props.js';
+import { PUT, LIVE, ACTS, EAT, makeProp } from './props.js';
 import { BOUNDS, TOWN, BOG, PEAKS, WOOD, COAST, ROCK, BARN, STAR, SANDS, OASIS, TEMPLE, ISLES, ZONES, RIVER, dist, ground, slope, canStand, inSands, pathDist, canyonX, mainField, paintMain, fieldMesh, recolor } from './land.js';
 
 // ---------------------------------------------------------------- models
@@ -107,7 +107,7 @@ export const TREASURES = [
   { id: 'bell', name: 'The Silent Bell', x: 38, z: -160, at: 'peaks', c: 0x9fc6e8, say: 'Ring it and nothing happens. But the birds all look up.' },
   ...MORE_TREASURES.map(t => ({ ...t, x: t.x + (t.zone ? ZONES[t.zone].x : 0) })),
 ];
-function treasureModel(t) {
+export function treasureModel(t) {
   if (t.kind) return join(M.simple(t.kind, t.c));
   const c = t.c, h = { spoon: () => [put(ball(0.22, 0.08, 0.3, c), 0, 0, 0.3), coil([[0, 0, 0.1], [0, 0.03, -0.6]], 0.06, c)], cog: () => [torus(0.3, 0.12, c), [0, 1, 2, 3, 4, 5, 6, 7].map(i => put(ball(0.1, 0.12, 0.1, c, { seg: 8 }), Math.cos(i * 0.785) * 0.45, 0, Math.sin(i * 0.785) * 0.45))].map(x => x), boot: () => [put(box(0.35, 0.7, 0.35, c, { seg: 3 }), 0, -0.2, 0), put(ball(0.2, 0.18, 0.36, c), 0, -0.12, 0.2)], owl: () => [ball(0.3, 0.42, 0.28, c), [-1, 1].map(s => [put(ball(0.12, 0.12, 0.06, 0xfff6e0, { seg: 9 }), s * 0.12, 0.14, 0.24), put(ball(0.05, 0.05, 0.04, 0x222230, { seg: 7 }), s * 0.12, 0.14, 0.3)]), put(cone(0.06, 0.14, 0xffa62b, { seg: 7 }), 0, 0.03, 0.27, { rx: 1.6 })], acorn: () => [ball(0.26, 0.36, 0.26, c), put(ball(0.31, 0.18, 0.31, 0x8a5a3c), 0, 0.24, 0), put(coil([[0, 0, 0], [0.04, 0.2, 0]], 0.04, 0x8a5a3c), 0, 0.38, 0)], key: () => [put(torus(0.2, 0.06, c), 0, 0.3, 0, { rx: 1.57 }), coil([[0, 0.1, 0], [0, -0.45, 0]], 0.06, c), coil([[0, -0.4, 0], [0.2, -0.4, 0]], 0.05, c), coil([[0, -0.22, 0], [0.16, -0.22, 0]], 0.05, c)], bottle: () => [lathe([[0.18, 0], [0.24, 0.05], [0.24, 0.5], [0.09, 0.68], [0.09, 0.85]], c, { seg: 14 }), put(ball(0.08, 0.1, 0.08, 0xb9743c, { seg: 8 }), 0, 0.9, 0)], glass: () => [coil([[-0.5, 0, 0], [0.05, 0.1, 0]], 0.13, 0x7a4b2e), coil([[0.05, 0.1, 0], [0.5, 0.18, 0]], 0.18, c)], bell: () => [lathe([[0.36, 0], [0.38, 0.05], [0.24, 0.3], [0.2, 0.5], [0.08, 0.62]], c, { seg: 16 }), put(ball(0.08, 0.08, 0.08, 0x5a4636, { seg: 8 }), 0, 0, 0)], shell: () => [0, 1, 2, 3, 4].map(i => coil([[0, -0.2, 0], [Math.sin((i - 2) * 0.35) * 0.55, Math.cos((i - 2) * 0.35) * 0.5, 0.05]], 0.05, i % 2 ? 0xfff0e0 : c, { r1: 0.13, seg: 8 })), fossil: () => { const p = []; for (let i = 0; i < 16; i++) p.push([Math.cos(i * 0.75) * (0.05 + i * 0.024), Math.sin(i * 0.75) * (0.05 + i * 0.024), 0]); return [coil(p, 0.05, c, { r1: 0.12, steps: 34 })]; } }[t.id];
   return join(h ? h() : ball(0.3, 0.3, 0.3, c));
@@ -135,8 +135,9 @@ export function kit(W, group, ox = 0) {
     props(place) {
       for (const [k, x0, z0, ry, R, label, ...lines] of PUT[place] || []) {
         let at = null; for (let n = 0; n < 130 && !at; n++) { const a = n * 2.4, d = Math.sqrt(n) * 0.85, x = x0 + Math.cos(a) * d, z = z0 + Math.sin(a) * d; if (K.fits(x, z, R || 0.8)) at = [x, z]; }
-        if (!at) { (W.noRoom ||= []).push(place + ':' + k); continue; } const [x, z] = at; K.add('~' + place, makeProp(k), x, z, { ry, r: R }); if (k === 'pond') W.pondAt = at;
-        const bounce = k === 'bouncer'; if (label || bounce) K.thing(bounce ? 'bounce' : lines[0] === 0 ? 'rest' : 'prop-' + place + '-' + k, x, z, bounce ? 'Bounce!' : label, { r: (R || 0.8) + 1.9, prop: 1, lines: lines[0] ? lines : null });
+        if (!at) { (W.noRoom ||= []).push(place + ':' + k); continue; } const [x, z] = at, L = LIVE[k], act = ACTS[k]; K.add('~' + place, L ? L.still() : makeProp(k), x, z, { ry, r: R }); if (k === 'pond') W.pondAt = at;
+        const parts = L && L.parts.length ? L.parts.map(([p, geo, rot]) => { const c = Math.cos(ry), s = Math.sin(ry), h = new THREE.Group(), m = new THREE.Mesh(geo(), W.mat); h.position.set(x + p[0] * c + p[2] * s, ground(x + ox, z) + p[1], z - p[0] * s + p[2] * c); h.rotation.y = ry; m.castShadow = m.receiveShadow = true; if (rot) m.rotation.set(...rot); h.add(m); group.add(h); W.lod.push({ o: h, x: x + ox, z, d: 70 }); return m; }) : null;
+        const bounce = k === 'bouncer'; if (label || bounce || act) K.thing(bounce ? 'bounce' : 'prop-' + place + '-' + k, x, z, bounce ? 'Bounce!' : act || label, { r: (R || 0.8) + 1.9, prop: 1, ry, act: act && (EAT[k] ? 'munch' : k), parts, lines: lines[0] ? lines : null });
       }
     },
     person(id, p) {
@@ -203,7 +204,7 @@ export async function buildWorld(scene, Q, progress = () => {}) {
   add('town', M.stall(0x2fbf71, [0xf0483e, 0xffd23f, 0x9bd136, 0xff8f2b, 0xa45be0, 0xf0483e, 0xffd23f, 0x9bd136, 0xff8f2b]), -12.2, -6.6, { ry: 1.1, r: 1.6 });
   const lamps = [[-4.6, 12.8], [-13.4, 3.4], [13, 4.2], [5.4, -12.4], [-12, -10.4], [4.2, 26]]; for (const [x, z] of lamps) add('town', M.lamp(), x, z, { r: 0.35 });
   const G2 = (x, z) => ground(x, z) + 2.95, str = (a, b) => add('town', M.bunting(a[0], G2(...a), a[1], b[0], G2(...b), b[1]), 0, 0, { y: 0 }); str(lamps[0], lamps[1]); str(lamps[1], lamps[4]); str(lamps[2], lamps[3]);
-  for (const [x, z, ry] of [[0.4, -8, 0], [-8.8, 2.6, 1.4], [-3, 26, 1.4]]) { add('town', M.bench(), x, z, { ry, r: 0.9 }); thing('rest', x, z, 'Sit down', { r: 2.6, prop: 1 }); }
+  for (const [x, z, ry] of [[0.4, -8, 0], [-8.8, 2.6, 1.4], [-3, 26, 1.4]]) { add('town', M.bench(), x, z, { ry, r: 0.9 }); thing('rest', x, z, 'Sit down', { r: 2.6, prop: 1, ry, act: 'bench' }); }
   for (const [x, z] of [[12.8, -14.6], [13.6, -13.8], [30.5, 13], [43.8, 17], [6.6, 11.9]]) add('town', M.barrel(), x, z, { r: 0.6 });
   for (const [x, z, ry] of [[-14.4, -4.6, 0.3], [-14.9, -5.7, 1], [27, -26, 0.5], [38, 17.5, 0.2]]) add('town', M.crate(), x, z, { ry, r: 0.6 });
   K.critters(M.sheepBody(), 17.6, -28.5, 3, 4, { hop: 0.12, v: 0.6 }); K.critters(M.sheepBody(), 30, 34, 3, 6, { hop: 0.12, v: 0.6 });
@@ -238,7 +239,7 @@ export async function buildWorld(scene, Q, progress = () => {}) {
   // --- Deep Wood
   add('wood', cave(), -112, -34, { ry: 0.5, r: 5 });
   add('wood', sign(), -72, 0, { ry: 0.9, r: 0.4 }); thing('sign-wood', -72, 0, 'Read the sign');
-  add('wood', M.treehouse(), -83, -19, { ry: 0.6, r: 1.5 }); for (const [x, z, ry] of [[-90, 20, 0.6], [-116, 2, 2], [-78, -34, 1.2]]) add('wood', M.log(), x, z, { ry, r: 1.1 });
+  add('wood', M.treehouse(), -83, -19, { ry: 0.6, r: 1.5 }); { const c = Math.cos(0.6), s = Math.sin(0.6); thing('treehouse', -83 + 1.4 * c + 3.6 * s, -19 - 1.4 * s + 3.6 * c, 'Climb the treehouse', { r: 2.8, ry: 0.6, act: 'tower', climb: [[0, 0, 0], [0, 4.6, -1.1], [-0.5, 4.62, -1.75]], say: 'You can see right over the **trees**! Drag to look about.', jump: 'Jump down!', leap: [-76, -10, 3, 1.3] }); } for (const [x, z, ry] of [[-90, 20, 0.6], [-116, 2, 2], [-78, -34, 1.2]]) add('wood', M.log(), x, z, { ry, r: 1.1 });
   add('wood', treeA(0x3fa04a, 0x57b84c), -68, 33, { s: 1.75, r: 0.9 }); add('wood', M.nest(), -66.3, 34.6, { dy: 4.7, s: 1.3 }); add('wood', coil([[0, 0, 0], [1.8, 0.4, 1.6]], 0.16, 0x9a6238), -68, 33, { dy: 4.3 }); thing('tall-wood', -66, 35, F => (F.tall ? 'Stretch up tall' : 'Look up at the nest'), { r: 3.2 });
   { const c = W.cart = new THREE.Group(), w = new THREE.Mesh(M.cartWheel(), mat); c.add(new THREE.Mesh(M.cartBody(), mat), w); c.children.forEach(m => { m.castShadow = true; }); c.position.set(-107.5, ground(-107.5, -24), -24); c.rotation.y = 0.5; main.add(c); only(w, F => F.cart_ok); K.wall(-107.5, -24, 1.2); thing('cart', -107.5, -24, F => (F.cart_ok ? 'Get in the mine cart' : 'Look at the mine cart'), { r: 3.8 }); }
 
@@ -246,7 +247,7 @@ export async function buildWorld(scene, Q, progress = () => {}) {
   add('coast', wreck(), 112, -6, { ry: 0.6, r: 3.6 }); thing('wreck', 111, -5, 'Look at the wreck', { r: 6 });
   thing('flat-coast', 107.6, -9.4, F => (F.flat ? 'Go flat and slide under' : 'Look at the gap'), { r: 2.2 });
   add('coast', sign(), 90, 15, { ry: -0.9, r: 0.4 }); thing('sign-coast', 90, 15, 'Read the sign');
-  add('coast', M.lighthouse(), 96, 66, { r: 2.3 }); for (const [x, z, c, ry] of [[100, 44, 0xf0483e, 0.3], [105, 50, 0x2f7fe0, 1.2], [99, 34, 0xffb52b, 2]]) add('coast', M.parasol(c), x, z, { ry, r: 0.5 });
+  add('coast', M.lighthouse(), 96, 66, { r: 2.3 }); thing('lighthouse', 96, 68.4, 'Go up the lighthouse', { r: 2.8, ry: 0, act: 'tower', inside: 1, climb: [[0, 0, 0.2], [0, 8, -0.8], [0.3, 8, -0.75]], say: 'What a **view**! Drag to look about.', jump: 'Jump in the sea!', leap: [122, 62, 7, 2.1] }); for (const [x, z, c, ry] of [[100, 44, 0xf0483e, 0.3], [105, 50, 0x2f7fe0, 1.2], [99, 34, 0xffb52b, 2]]) add('coast', M.parasol(c), x, z, { ry, r: 0.5 });
   add('coast', M.barrel(), 104, 33, { r: 0.6 }); add('coast', M.crate(), 104.4, 26.6, { r: 0.6 }); K.critters(M.crabBody(), 105, 42, 5, 7, { hop: 0.05, v: 1.4 }); K.critters(M.crabBody(), 103, 4, 3, 5, { hop: 0.05, v: 1.4 });
   thing('chain', 97, 52, 'Pick up the chain', { r: 2.4, if: F => !F.chain }); only(mesh(join([0, 1, 2, 3, 4].map(i => put(torus(0.2, 0.06, 0x9aa4b4), i * 0.3 - 0.6, 0.12, Math.sin(i * 1.4) * 0.12, { rx: i % 2 ? 1.2 : 0.2 }))), 97, 52, { s: 1.3 }), F => !F.chain);
   thing('rope', 105.5, 0.8, 'Pick up the rope', { r: 2.4, if: F => !F.rope }); only(mesh(join([0, 1, 2, 3].map(i => put(torus(0.55 - (i % 2) * 0.08, 0.13, 0xe0b878), 0, 0.12 + i * 0.2, 0))), 105.5, 0.8), F => !F.rope);
@@ -272,7 +273,7 @@ export async function buildWorld(scene, Q, progress = () => {}) {
   W.train = mesh(M.trainBody(), 0, 0); thing('train', 57.5, -33, F => (F.train_ok ? 'All aboard!' : 'Look at the train'), { r: 3.6 }); thing('train-back', 98.5, -110, 'Take the train', { r: 4 }); K.wall(98.5, -112, 1.6);
   add('star', M.observatory(), 112, -125, { ry: -0.4, r: 3.8 }); thing('scope', 110, -120.4, 'Look through the telescope', { r: 2.6 });
   add('star', M.pad(), 91, -127); W.rocket = mesh(M.rocketBody(), 91, -127, { dy: 0.35 }); K.wall(91, -127, 2.4); thing('rocket', 91, -127, F => (F.rocket_ok ? 'Get in the rocket' : 'Look at the rocket'), { r: 5 });
-  for (const [x, z] of [[101, -107], [106, -112], [97, -121]]) add('star', M.lamp(), x, z, { r: 0.35 }); add('star', M.bench(), 114, -112, { ry: -2.4, r: 0.9 }); thing('rest', 114, -112, 'Sit down', { r: 2.6, prop: 1 });
+  for (const [x, z] of [[101, -107], [106, -112], [97, -121]]) add('star', M.lamp(), x, z, { r: 0.35 }); add('star', M.bench(), 114, -112, { ry: -2.4, r: 0.9 }); thing('rest', 114, -112, 'Sit down', { r: 2.6, prop: 1, ry: -2.4, act: 'bench' });
 
   // --- the Dry Sands
   add('sands', M.marketTent(), -221, 31, { ry: 2.4, r: 2.9 }); add('sands', M.pot(0xe0784a, 0x4db348), -216.5, 33); add('sands', M.crate(0xd98a5a), -224.6, 34, { r: 0.6 }); add('sands', M.barrel(), -225.6, 31.4, { r: 0.6 });

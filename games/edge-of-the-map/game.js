@@ -10,7 +10,7 @@ import { icon } from '../../js/engine/icons.js';
 import { sound } from '../../js/engine/sound.js';
 import { clayMaterial, box, ball, put, join, clamp, lerp, smooth } from './clay.js';
 import { PARTS, TOGGLES, COLORS, BLUE, swatch, randomLook, cleanLook, buildPerson, posePerson, disposePerson, boil } from './explorer.js';
-import { buildWorld, TREASURES } from './world.js';
+import { buildWorld, TREASURES, treasureModel } from './world.js';
 import { ground, slope, canStand, isSea, hotSand, zoneAt, ZONES, BOUNDS, BARN, PEAKS, ROCK } from './land.js';
 import { buildZone, TRACK } from './zones.js';
 import { makeRides, PUMPS } from './rides.js';
@@ -18,6 +18,8 @@ import { PEOPLE, PLACES, SCRIPTS } from './story.js';
 import { PAGES, SYMBOLS, RIDES, NEAR, pageCount, feathers } from './tale.js';
 import { makeLife } from './life.js';
 import { SPECIES, SPOT } from './animals.js';
+import { makeActs, FISH, fishGeo } from './acts.js';
+import { ITEMS, carrying } from './bag.js';
 import { openSketch } from './sketch.js';
 import { load, store, fresh, MAX } from './save.js';
 
@@ -191,7 +193,7 @@ export function mount(stage) {
   // ---------------------------------------------------------------- playing
   const view = { yaw: 0, pitch: 0.46, dist: 11, at: new THREE.Vector3(), touched: 0, focus: null };
   let goal = null, stuck = 0, speed = 0, facing = 0, busy = false, burn = false, fly = null, near = null, cheerT = 0, talker = null, steps = 0, flat = 1, paused = false;
-  let rides = null, zone = null, seated = false, finger = null; // seated = in a cart that has stopped for a moment
+  let rides = null, acts = null, peeping = null, zone = null, seated = false, finger = null; // seated = in a cart that has stopped for a moment
   const moving = () => rides && (rides.on || rides.rail || rides.air || seated);
   const tweens = [], tween = (sec, f) => new Promise(ok => tweens.push({ t: 0, sec, f, ok }));
   const held = new Set();
@@ -212,6 +214,7 @@ export function mount(stage) {
     for (const t of TREASURES) if (world.treasures[t.id]) world.treasures[t.id].visible = !me.got.includes(t.id);
     const q = world.TRAIN, up = !!F.trainUp, e = up ? q[q.length - 1] : q[0], o = up ? q[q.length - 2] : q[1]; if (!(rides && rides.rail)) { world.train.position.set(e[0], e[1] + 0.1, e[2]); world.train.rotation.set(0, up ? Math.atan2(e[0] - o[0], e[2] - o[2]) : Math.atan2(o[0] - e[0], o[2] - e[2]), 0); }
     const src = world.zones.source; if (src) { src.done = !!F.done; src.setFlow(F.done ? 1 : 0); }
+    { const n = carrying(F).length; if (n > (F.bagSeen || 0)) $('.em-bag', hud)?.classList.add('new'); if (n < (F.bagSeen || 0)) F.bagSeen = n; }
     if (!!world.wet !== !!F.done) { world.setWet(!!F.done); mapBase = null; }
   }
   function startPlay(e) {
@@ -220,7 +223,7 @@ export function mount(stage) {
     let p = me.pos || [2.5, 9.5]; if (!canStand(...p)) p = [2.5, 9.5]; setZone(zoneAt(p[0])); hero.position.set(p[0], ground(...p), p[1]); hero.rotation.y = facing = me.pos ? 0 : 2.6; me.pos = p;
     view.yaw = 0.25; view.dist = 11; view.pitch = 0.46; view.at.copy(hero.position).y += 1.4; goal = null; fly = null; busy = false; paused = false; near = null; talker = null;
     const b = me.balloon || [BARN.x, BARN.z]; placeBalloon(b[0], b[1]); flat = me.F.fixed ? 1 : 0; world.balloon.userData.setFull(flat);
-    life.start(); rides.stop(); rides.reset(); syncTank(); buildHud(); look(); save(); playMusic();
+    acts.reset(); buttons(null); life.start(); rides.stop(); rides.reset(); syncTank(); buildHud(); look(); save(); playMusic();
     if (!me.F.journal) run('intro'); else toast(`Welcome back, ${me.name}!`);
   }
   function placeBalloon(x, z) {
@@ -245,13 +248,13 @@ export function mount(stage) {
 
   // --- hud
   function buildHud() {
-    hud.innerHTML = `<div class="em-right"><button class="ui-hud-btn em-map" aria-label="Map">${ICON.map}</button><button class="ui-hud-btn em-book" aria-label="Journal">${ICON.book}</button><button class="ui-hud-btn em-pause" aria-label="Pause">${icon('pause')}</button><div class="em-compass"><i>N</i><svg viewBox="0 0 40 40"><path d="M20 5l6 15h-12z" fill="#ff5a4a"/><path d="M20 35l6-15h-12z" fill="#fff"/></svg></div></div>
+    hud.innerHTML = `<button class="ui-hud-btn em-bag" aria-label="My bag">${ICON.bag}</button><div class="em-right"><button class="ui-hud-btn em-map" aria-label="Map">${ICON.map}</button><button class="ui-hud-btn em-book" aria-label="Journal">${ICON.book}</button><button class="ui-hud-btn em-pause" aria-label="Pause">${icon('pause')}</button><div class="em-compass"><i>N</i><svg viewBox="0 0 40 40"><path d="M20 5l6 15h-12z" fill="#ff5a4a"/><path d="M20 35l6-15h-12z" fill="#fff"/></svg></div></div>
       <div class="em-toast"></div><div class="em-act"></div>
       <div class="em-fly"><div class="em-gas"><span>Gas</span><div><i></i></div></div><div class="em-drift"></div><button class="em-burn">${ICON.flame}<b>Hold to go up</b></button><button class="ui-btn small em-pip">Call Pip</button></div>
       <div class="em-ride"><div class="em-gas em-petrol"><span>Petrol</span><div><i></i></div></div><button class="ui-btn big em-jump">Jump!</button><button class="ui-btn primary big em-hop">Hop off</button></div>
       <button class="ui-btn big em-glide">Glide</button>`;
     click($('.em-map', hud), () => !busy && !rides.air && openMap()); click($('.em-book', hud), () => !busy && !rides.air && openBook());
-    click($('.em-hop', hud), () => !busy && rides.hop()); click($('.em-jump', hud), () => rides.jump()); click($('.em-glide', hud), () => { if (!busy && !fly && !moving() && rides.ready()) { setNear(null); goal = null; rides.glide(); } }); click($('.em-pause', hud), openPause);
+    click($('.em-bag', hud), () => !busy && !rides.air && openBag()); click($('.em-hop', hud), () => !busy && rides.hop()); click($('.em-jump', hud), () => rides.jump()); click($('.em-glide', hud), () => { if (!busy && !fly && !moving() && rides.ready()) { setNear(null); goal = null; rides.glide(); } }); click($('.em-pause', hud), openPause);
     click($('.em-pip', hud), () => callPip());
     const b = $('.em-burn', hud), on = e => { e.preventDefault(); e.stopPropagation(); burn = true; b.classList.add('on'); try { b.setPointerCapture(e.pointerId); } catch (x) { /* */ } }, off = () => { burn = false; b.classList.remove('on'); };
     b.addEventListener('pointerdown', on); for (const n of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(n, off); b.addEventListener('contextmenu', e => e.preventDefault());
@@ -262,6 +265,9 @@ export function mount(stage) {
   function toast(s, long) { const t = $('.em-toast', hud); if (!t) return; t.innerHTML = rich(s); t.classList.add('on'); toastT = long ? 6 : 3.2; }
   function labelOf(t) { if (typeof t.label === 'function') return t.label(me.F); if (t.id !== 'balloon') return t.label; return zone ? 'Get in the balloon' : me.F.tank === 'full' ? 'Fill the balloon' : me.F.fixed && me.fuel > 0.3 ? 'Climb in' : 'Look at the balloon'; }
   const gone = t => !!t.off || (!!t.if && !t.if(me.F));
+  // while you're busy with something: a row of buttons (null = tidy up)
+  let btns = null;
+  function buttons(list, f, cls = '') { const a = $('.em-act', hud); near = null; btns = list && f; if (!a) return; a.className = 'em-act' + (list ? ' many ' + cls : ''); a.innerHTML = list ? list.map((l, i) => `<button class="ui-btn big ${i ? '' : 'primary'}">${esc(l)}</button>`).join('') : ''; if (list) [...a.children].forEach((b, i) => { b.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); if (!b.disabled) f(i); }); b.addEventListener('click', e => { e.stopPropagation(); if (!e.detail) f(i); }); }); }
   function setNear(t) {
     const lab = t && labelOf(t); if (near === t && (!t || t._lab === lab)) return; near = t; const a = $('.em-act', hud); if (!a) return;
     if (!t) { a.innerHTML = ''; return; } t._lab = lab;
@@ -288,33 +294,33 @@ export function mount(stage) {
     near(id, d) { const r = rides.R[id]; return Math.hypot(r.x - hero.position.x, r.z - hero.position.z) < d; },
     garage() { me.F.pumpAt = hero.position.x < -100 ? 'sands' : 'town'; rides.puff('snow', hero.position.x, hero.position.y + 1.5, hero.position.z, 6); },
     treasure: id => gain(TREASURES.find(t => t.id === id)),
-    ride(id) { later = () => rides.start(id); },
+    ride(id) { later = () => board(id); },
     // a squash of clay: go tall, flat, or roll up
     async shape(k) {
       sound.squelch(); const to = { tall: [0.62, 2.1, 0.62], flat: [1.75, 0.14, 1.75], ball: [1.15, 0.6, 1.15] }[k], r0 = hero.rotation.y;
       await tween(k === 'ball' ? 2.2 : 1.9, u => { const m = smooth(0, 0.25, u) * smooth(1, 0.78, u), w = 1 + Math.sin(u * 40) * 0.05 * m; hero.scale.set(lerp(1, to[0] * w, m), lerp(1, to[1] / w, m), lerp(1, to[2] * w, m)); if (k === 'ball') hero.rotation.y = r0 + u * 25; }); hero.scale.set(1, 1, 1); hero.rotation.y = facing = r0; sound.pop();
     },
     async go(id, x, z, { say } = {}) { await dim(1); seated = false; setZone(id); arriveAt((id ? ZONES[id].x : 0) + x, z); await dim(0); if (say) toast(say); },
-    async zip(dir) { const [a, b] = world.zipY, A = [-258.5, a, 8], B = [-279.5, b, 8], m = [-269, Math.min(a, b) - 0.5, 8]; sound.whoosh(); await rides.ride(null, dir > 0 ? [A, m, B] : [B, m, A], { speed: 11, v0: 3, seat: [0, -2.6, 0], swing: 1, hang: 1, cam: [10, 0.3], side: 0.9 }); arriveAt(dir > 0 ? -281.5 : -256, 8.6); },
+    async zip(dir) { { const [a, b] = world.zipY, q = dir > 0 ? [-258.5, a - 2.6, 8] : [-279.5, b - 2.6, 8]; await acts.hop(q, { arc: 0.8 }); } const [a, b] = world.zipY, A = [-258.5, a, 8], B = [-279.5, b, 8], m = [-269, Math.min(a, b) - 0.5, 8]; sound.whoosh(); await rides.ride(null, dir > 0 ? [A, m, B] : [B, m, A], { speed: 11, v0: 3, seat: [0, -2.6, 0], swing: 1, hang: 1, cam: [10, 0.3], side: 0.9 }); await getOut(dir > 0 ? -281.5 : -256, 8.6); },
     async cart(k) {
-      if (k === 0) { await dim(1); setZone('mine'); } const x = ZONES.mine.x, z = world.zones.mine, pts = TRACK[k].map(p => [p[0] + x, p[1] + 0.05, p[2]]); seated = true;
+      if (k === 0) { const c = world.cart.position; await acts.hop([c.x, c.y + 0.9, c.z], { ry: 0.5 }); acts.pose = { sit: 1 }; await acts.squash(world.cart); acts.pose = null; await dim(1); setZone('mine'); } const x = ZONES.mine.x, z = world.zones.mine, pts = TRACK[k].map(p => [p[0] + x, p[1] + 0.05, p[2]]); seated = true;
       hero.position.set(...pts[0]); if (k === 0) { view.at.copy(hero.position); view.yaw = -2; dim(0); } await rides.ride(z.cart, pts, { speed: 13, v0: 4, acc: 1, roll: 1, ox: x, seat: [0, 1, 0], cam: [9, 0.42], jig: 0.04, clack: 1, side: 0.25 });
     },
-    async arrive() { seated = false; arriveAt(ZONES.mine.x + 6, 10); sound.bump(); G.cheer(); },
-    async train(dir) {
+    async arrive() { seated = false; await getOut(ZONES.mine.x + 6, 10); sound.bump(); G.cheer(); },
+    async train(dir) { { const t = world.train, r = t.rotation.y; await acts.hop([t.position.x - Math.sin(r) * 1.7, t.position.y + 0.95, t.position.z - Math.cos(r) * 1.7], { ry: r, arc: 1.8 }); await acts.squash(t, 0.06); }
       const q = world.TRAIN.map(p => [p[0], p[1] + 0.1, p[2]]), pts = dir > 0 ? q : [...q].reverse(); me.F.trainUp = dir > 0 ? 0 : 1; refresh(); sound.tone(520, 0.5, 'triangle', 0.2, 500); sound.tone(660, 0.5, 'triangle', 0.2, 640); setTimeout(() => alive && sound.tone(520, 0.9, 'triangle', 0.2, 500), 620);
-      await rides.ride(world.train, pts, { speed: 13, acc: 0.7, seat: [0, 0.95, -1.7], cam: [15, 0.34], side: 0.75, smoke: 1, clack: 1, dark: dir > 0 ? [0.24, 0.42] : [0.58, 0.76] }); me.F.trainUp = dir > 0 ? 1 : 0; refresh(); if (dir > 0) arriveAt(101.5, -109); else arriveAt(58.4, -34);
+      await rides.ride(world.train, pts, { speed: 13, acc: 0.7, seat: [0, 0.95, -1.7], cam: [15, 0.34], side: 0.75, smoke: 1, clack: 1, dark: dir > 0 ? [0.24, 0.42] : [0.58, 0.76] }); me.F.trainUp = dir > 0 ? 1 : 0; refresh(); if (dir > 0) await getOut(101.5, -109); else await getOut(58.4, -34);
     },
     async launch(dir) {
       const a = world.rocket, up = { up: 1, hide: 1, fire: 1, speed: 46, acc: 0.42, stop: false, cam: [17, 0.12] }; if (!world.zones.moon) buildZone('moon', world, Q); const b = world.zones.moon.rocket, bx = ZONES.moon.x, by = ground(bx - 6, 22) + 0.35, ay = ground(91, -127) + 0.35, down = { ...up, speed: 26, v0: 20, acc: 1.2, stop: true, spin: 1.2, cam: [17, 0.3] };
-      setNear(null); for (const n of ['3', '2', '1']) { toast(`**${n}**`); sound.tok(); await tween(0.75, () => {}); } sound.noise(3.5, 500, 0.4); shake = 1.2;
-      if (dir > 0) { await rides.ride(a, [[91, ay, -127], [91, ay + 40, -127], [91, ay + 95, -127]], up); await dim(1); a.position.set(91, ay, -127); setZone('moon'); dim(0); await rides.ride(b, [[bx - 6, by + 60, 22], [bx - 6, by + 25, 22], [bx - 6, by, 22]], { ...down, ox: bx }); b.position.set(-6, by, 22); arriveAt(bx + 1, 18); }
-      else { await rides.ride(b, [[bx - 6, by, 22], [bx - 6, by + 30, 22], [bx - 6, by + 70, 22]], { ...up, ox: bx }); await dim(1); b.position.set(-6, by, 22); setZone(null); dim(0); await rides.ride(a, [[91, ay + 60, -127], [91, ay + 25, -127], [91, ay, -127]], down); a.position.set(91, ay, -127); arriveAt(97, -123); }
+      setNear(null); { const q = dir > 0 ? [91, ay + 2.4, -126] : [bx - 6, by + 2.4, 23]; await acts.hop(q, { arc: 1.6 }); hero.visible = false; sound.bump(); await acts.squash(dir > 0 ? a : b, 0.06); } for (const n of ['3', '2', '1']) { toast(`**${n}**`); sound.tok(); await tween(0.75, () => {}); } sound.noise(3.5, 500, 0.4); shake = 1.2;
+      if (dir > 0) { await rides.ride(a, [[91, ay, -127], [91, ay + 40, -127], [91, ay + 95, -127]], up); await dim(1); a.position.set(91, ay, -127); setZone('moon'); dim(0); await rides.ride(b, [[bx - 6, by + 60, 22], [bx - 6, by + 25, 22], [bx - 6, by, 22]], { ...down, ox: bx }); b.position.set(-6, by, 22); hero.position.set(bx - 6, by + 2.4, 23); await getOut(bx + 1, 18); }
+      else { await rides.ride(b, [[bx - 6, by, 22], [bx - 6, by + 30, 22], [bx - 6, by + 70, 22]], { ...up, ox: bx }); await dim(1); b.position.set(-6, by, 22); setZone(null); dim(0); await rides.ride(a, [[91, ay + 60, -127], [91, ay + 25, -127], [91, ay, -127]], down); a.position.set(91, ay, -127); hero.position.set(91, ay + 2.4, -126); await getOut(97, -123); }
     },
     async dive(dir) {
       const [x, z] = world.subAt, r = rides.R.subdeep, ox = ZONES.sunken.x, y = () => ground(ox + 5, 33) + 2.4, o = { hide: 1, speed: 9, cam: [14, 0.34] }; if (!world.zones.sunken) buildZone('sunken', world, Q);
-      if (dir > 0) { sound.splash(); await rides.ride(world.sub, [[x, 0.1, z], [x - 8, 0.1, z], [x - 15, -1.6, z], [x - 21, -6, z]], { ...o, stop: false }); await dim(1); world.sub.position.set(x, 0.1, z); world.sub.rotation.set(0, -Math.PI / 2, 0); setZone('sunken'); dim(0); await rides.ride(r.obj, [[ox + 14, 24, 62], [ox + 10, 13, 50], [ox + 5, y(), 33]], o); rides.park(r, ox + 5, 33, Math.PI); arriveAt(ox + 1, 30); }
-      else { await rides.ride(r.obj, [[r.x, r.y, r.z], [r.x + Math.sin(r.ry) * 9, r.y + 4, r.z + Math.cos(r.ry) * 9], [r.x + Math.sin(r.ry) * 16, r.y + 16, r.z + Math.cos(r.ry) * 16]], { ...o, stop: false }); await dim(1); rides.park(r, ox + 5, 33, Math.PI); setZone(null); arriveAt(x + 6, 70); await dim(0); }
+      if (dir > 0) { await acts.hop([x, 1.7, z], { arc: 1.8 }); hero.visible = false; sound.bump(); await acts.squash(world.sub, 0.08); sound.splash(); await rides.ride(world.sub, [[x, 0.1, z], [x - 8, 0.1, z], [x - 15, -1.6, z], [x - 21, -6, z]], { ...o, stop: false }); await dim(1); world.sub.position.set(x, 0.1, z); world.sub.rotation.set(0, -Math.PI / 2, 0); setZone('sunken'); dim(0); await rides.ride(r.obj, [[ox + 14, 24, 62], [ox + 10, 13, 50], [ox + 5, y(), 33]], o); rides.park(r, ox + 5, 33, Math.PI); hero.position.set(ox + 5, y() + 1.4, 33); await getOut(ox + 1, 30); }
+      else { await acts.hop([r.x, r.y + 1.4, r.z], { arc: 1.6 }); hero.visible = false; sound.bump(); await rides.ride(r.obj, [[r.x, r.y, r.z], [r.x + Math.sin(r.ry) * 9, r.y + 4, r.z + Math.cos(r.ry) * 9], [r.x + Math.sin(r.ry) * 16, r.y + 16, r.z + Math.cos(r.ry) * 16]], { ...o, stop: false }); await dim(1); rides.park(r, ox + 5, 33, Math.PI); setZone(null); arriveAt(x + 6, 70); await dim(0); }
     },
     async flyDown() { // from the Sky Islands (or the Source) back to the big world
       if (zone !== 'sky') { await home(); return; }
@@ -341,13 +347,18 @@ export function mount(stage) {
       if (first) { await G.say(null, 'The balloon swells, and wobbles, and stands up **tall**.'); await card('New ride', 'Hot air balloon', 'It is yours for good. A full tank lasts for one good trip. Fill it again at any gold bubbles.', 'Brilliant!'); await G.say('juno', 'It works! It WORKS!', '**Low** wind goes to the coast. **High** wind goes to the peaks. Pip told me.'); }
       const i = await G.ask(null, 'Ready to take off?', ['Yes!', 'Not yet']); if (i === 0) G.takeOff();
     },
-    takeOff() { later = takeOff; },
+    takeOff() { later = async () => { const m = me; busy = true; const b = world.balloon.position; await acts.hop([b.x, b.y + 0.1, b.z], { arc: 2 }); await acts.squash(world.balloon, 0.04); if (!alive || me !== m) return; busy = false; takeOff(); }; },
   };
   let later = null, filling = null, shake = 0;
   async function run(id, t) {
-    const s = SCRIPTS[id] || (t && t.lines ? q => q.say(null, ...t.lines) : id === 'rest' ? rest : id === 'bounce' ? () => bounce(t) : null); if (!s || busy) return; busy = true; setNear(null); talker = t && t.person ? world.people[t.person] : null; const m = me;
-    try { await s(G); } finally { if (alive && m === me) { busy = false; talker = null; view.focus = null; sayEl.innerHTML = ''; answer = null; syncTank(); refresh(); save(); const f = later; later = null; if (f) f(); } }
+    const s = t && t.act && acts.can(t.act) ? () => acts.run(t) : SCRIPTS[id] || (t && t.lines ? q => q.say(null, ...t.lines) : id === 'rest' ? rest : id === 'bounce' ? () => bounce(t) : null); if (!s || busy) return; busy = true; setNear(null); talker = t && t.person ? world.people[t.person] : null; const m = me;
+    try { await s(G); } finally { if (alive && m === me) { busy = false; buttons(null); talker = null; view.focus = null; sayEl.innerHTML = ''; answer = null; syncTank(); refresh(); save(); const f = later; later = null; if (f) f(); } }
   }
+  // climb in, and climb out again
+  async function board(id) { const m = me, [x, y, z, ry] = rides.seatOf(id); busy = true; await acts.hop([x, y, z], { ry, arc: id === 'whale' ? 3 : id === 'boat' ? 2 : 1.1 }); if (!alive || me !== m) return; if (id === 'subdeep') hero.visible = false; else acts.pose = { sit: 1 }; sound.bump(); acts.squash(rides.R[id].obj, id === 'whale' ? 0.05 : 0.14); await tween(0.3, () => {}); if (!alive || me !== m) return; acts.pose = null; busy = false; rides.start(id); }
+  async function getOut(x, z) { const p = rides.spot(x, z, 0, 9) || [x, z]; await acts.hop([p[0], ground(...p), p[1]]); sound.bump(); arriveAt(...p); }
+  async function leap(q) { const m = me, was = busy; busy = true; await acts.hop([q[0], ground(...q), q[1]]); if (!alive || me !== m) return; busy = was; sound.bump(); landed(); }
+  const landed = () => { facing = hero.rotation.y; speed = 0; look(); save(); };
   // sit down for a bit: you can wait for the sun or the stars
   async function rest() {
     const c = life.clock, n = life.night > 0.5, i = await G.ask(null, n ? 'You sit down. The stars are out.' : c > 0.5 ? 'You sit down. The sun is going down.' : 'You sit down. The sun is warm.', [n ? 'Wait for the **morning**' : 'Wait for the **night**', c > 0.45 && c < 0.6 ? 'Wait for the **morning**' : 'Wait for the **sunset**', 'Get up']);
@@ -362,7 +373,7 @@ export function mount(stage) {
   }
   // the spotter's page: animals you have been close to
   function spotted(id) {
-    if (!me.F.journal || busy || fly || (me.animals ||= []).includes(id)) return; me.animals.push(id); const n = me.animals.length; sound.tone(880, 0.12, 'triangle', 0.14, 1320); toast(`You spotted a new animal! **${SPECIES[id].name}**`); touch(); $('.em-book', hud)?.classList.add('new');
+    if (!me.F.journal || busy || acts?.on || fly || (me.animals ||= []).includes(id)) return; me.animals.push(id); const n = me.animals.length; sound.tone(880, 0.12, 'triangle', 0.14, 1320); toast(`You spotted a new animal! **${SPECIES[id].name}**`); touch(); $('.em-book', hud)?.classList.add('new');
     if (n === SPOT.length) { busy = true; card('Every animal!', 'You are a master spotter', `You found all **${n}** kinds of animal. Even the shy ones.`, 'Wow!').then(() => { busy = false; save(); }); }
   }
   const dim = on => { fadeEl.classList.toggle('on', !!on); return new Promise(r => setTimeout(r, on ? 480 : 60)); };
@@ -420,12 +431,37 @@ export function mount(stage) {
     panel(`<div class="ui-kicker">Captain Wren's journal</div><div class="ui-seg em-seg">${T3.map(t => `<button data-t="${t[0]}" class="${t[0] === tab ? 'on' : ''}">${t[1]}</button>`).join('')}</div><div class="em-scroll">${body}</div>`, 'em-bookp');
     $$('.em-seg button').forEach(b => click(b, () => { sound.pop(); openBook(b.dataset.t); })); $$('.em-pgs button').forEach(b => click(b, () => { sound.pop(); openBook('pages', +b.dataset.p); }));
   }
+  // --- the bag. Every picture is the real clay thing
+  const pics = {}; let pscene = null, pcam = null;
+  function clayPic(k, geo, turn = 0.5, out = 150) {
+    if (!pics[k]) {
+      if (!pscene) { pscene = new THREE.Scene(); pscene.background = new THREE.Color(0x3d4460); pscene.add(new THREE.HemisphereLight(0xf0faff, 0xe8b890, 1.7)); const d = new THREE.DirectionalLight(0xfff0d8, 2.4); d.position.set(-3, 5, 5); pscene.add(d); pcam = new THREE.PerspectiveCamera(26, 1, 0.1, 40); }
+      const g = geo(), m = new THREE.Mesh(g, world.small); g.computeBoundingSphere(); const b = g.boundingSphere, h = new THREE.Group(); m.position.copy(b.center).multiplyScalar(-1); h.add(m); h.rotation.set(0.28, turn, 0); pscene.add(h); const D = b.radius * 4.6 + 0.3; pcam.position.set(0, 0, D); pcam.lookAt(0, 0, 0);
+      renderer.setPixelRatio(1); renderer.setSize(out, out, false); renderer.render(pscene, pcam); const o = document.createElement('canvas'); o.width = o.height = out; o.getContext('2d').drawImage(canvas, 0, 0, out, out); pics[k] = o.toDataURL('image/jpeg', 0.85); pscene.remove(h); g.dispose(); picked = 1;
+    } return pics[k];
+  }
+  let picked = 0;
+  function openBag(tab = 'things') {
+    const F = me.F, v = q => (typeof q === 'function' ? q(F) : q), T2 = [['things', 'Things'], ['treasure', 'Treasures'], ['fish', 'Catches']], cell = (pic, name, sub, cls = '', n = 0) => `<div class="${cls}">${pic ? `<img src="${pic}" alt="">` : '<i>?</i>'}${n > 1 ? `<em>x${n}</em>` : ''}<b>${esc(name)}</b><small>${rich(sub)}</small></div>`;
+    $('.em-bag', hud)?.classList.remove('new'); F.bagSeen = carrying(F).length; let body = '';
+    if (tab === 'things') {
+      const now = carrying(F), used = ITEMS.filter(i => i.has(F) && i.used && i.used(F)), item = i => cell(clayPic('i-' + i.id, i.geo, i.turn), v(i.name), `${i.what ? v(i.what) : ''}`, '', i.n ? i.n(F) : 0), pg = pageCount(F), sh = [[1, 'Ball'], [F.tall, 'Tall'], [F.flat, 'Flat']].filter((q, k) => (k ? q[0] : F.ball)).map(q => q[1]);
+      const use = now.filter(i => !i.keep), keep = now.filter(i => i.keep), bar = (n, k) => `<div class="em-tankrow"><span>${n}</span><div><i style="width:${Math.round(clamp(k, 0, 1) * 100)}%"></i></div></div>`;
+      body = (use.length ? `<h3>To use</h3><div class="em-bagg">${use.map(item).join('')}</div>` : `<p class="em-read">${now.length || used.length ? 'You have nothing left to use. Time to go **exploring**!'.replace(/\*\*(.+?)\*\*/, '<b>$1</b>') : 'Your bag is empty. Not for long!'}</p>`)
+        + (F.fixed || F.car_ok ? `<h3>Fuel</h3>${F.fixed ? bar('Balloon gas', me.fuel) : ''}${F.car_ok ? bar('Car petrol', F.petrolLeft ?? 1) : ''}` : '')
+        + (keep.length || pg || sh.length ? `<h3>Always with you</h3><div class="em-bagg">${pg ? `<div class="em-pgcell"><svg viewBox="0 0 60 60">${SYMBOLS[pg ? [1, 2, 3, 4, 5, 6, 7].find(i => F['page' + i]) : 1]}</svg><b>Journal pages</b><small>${pg} of 7</small></div>` : ''}${keep.map(item).join('')}${sh.length ? `<div><i>${icon('star')}</i><b>Clay shapes</b><small>${sh.join(', ')}</small></div>` : ''}</div>` : '')
+        + (used.length ? `<h3>Used</h3><div class="em-bagg">${used.map(i => cell(clayPic('i-' + i.id, i.geo, i.turn), v(i.name), i.done, 'used')).join('')}</div>` : '');
+    } else if (tab === 'treasure') body = `<p class="em-read">You have <b>${me.got.length}</b> of ${TREASURES.length} treasures.</p><div class="em-bagg">${TREASURES.filter(t => me.got.includes(t.id)).map(t => cell(clayPic('t-' + t.id, () => treasureModel(t)), t.name, t.say)).join('')}</div>`;
+    else { const got = me.fish || [], all = Object.keys(FISH); body = `<p class="em-read">You have caught <b>${got.length}</b> of ${all.length}. Look for a fishing rod.</p><div class="em-bagg">${all.map(k => (got.includes(k) ? cell(clayPic('f-' + k, () => fishGeo(k), 1.1), FISH[k].name, FISH[k].say) : cell('', '???', FISH[k].in === 'any' ? 'It could be **anywhere**' : 'Near ' + { bog: 'Bubble Bog', rock: 'Lookout Rock', peaks: 'a hole in the ice' }[FISH[k].in], 'none'))).join('')}</div>`; }
+    if (picked) { picked = 0; resize(); }
+    panel(`<div class="ui-kicker">${esc(me.name)}'s bag</div><div class="ui-seg em-seg">${T2.map(t => `<button data-t="${t[0]}" class="${t[0] === tab ? 'on' : ''}">${t[1]}</button>`).join('')}</div><div class="em-scroll">${body}</div>`, 'em-bookp em-bagp'); $$('.em-seg button').forEach(b => click(b, () => { sound.pop(); openBag(b.dataset.t); }));
+  }
   function openPause() {
     if (busy) return;
     panel(`<div class="ui-kicker">${esc(me.name)}</div><h2 class="ui-title">Paused</h2><p class="ui-sub">Your game saves by itself.</p><div class="em-col"><button class="ui-btn primary big a">${icon('play')}Keep exploring</button><button class="ui-btn b">Call Pip to tow me home</button><button class="ui-btn c">${db.prefs.music ? 'Music: on' : 'Music: off'}</button><button class="ui-btn d">Change explorer</button></div><p class="em-hint">${TOUCH ? 'Tap to walk. Drag to look round. Pinch to zoom.' : 'Click to walk, or use the arrow keys. Drag to look round. Space to talk.'}</p>`);
     click($('.a'), () => { sound.pop(); close(); }); click($('.b'), () => { close(); callPip(); });
     click($('.c'), e => { db.prefs.music = !db.prefs.music; store(db); playMusic(); e.target.textContent = db.prefs.music ? 'Music: on' : 'Music: off'; });
-    click($('.d'), () => { if (fly) { setZone(null); land(BARN.x, BARN.z, true); } if (rides.on && !rides.hop()) { rides.stop(); rides.reset(true); arriveAt(BARN.x, BARN.z + 4); } rides.stop(); setZone(zoneAt(hero.position.x)); save(); paused = false; showShelf(); });
+    click($('.d'), () => { if (fly) { setZone(null); land(BARN.x, BARN.z, true); } if (rides.on && !rides.hop(false, true)) { rides.stop(); rides.reset(true); arriveAt(BARN.x, BARN.z + 4); } rides.stop(); setZone(zoneAt(hero.position.x)); save(); paused = false; showShelf(); });
   }
 
 let mapBase = null;
@@ -507,9 +543,9 @@ let mapBase = null;
   }
   const lerpA = (a, b, t) => { const d = ((b - a + Math.PI) % 6.2832 + 6.2832) % 6.2832 - Math.PI; return a + d * Math.min(1, t); };
   function land(x, z, quiet) {
-    placeBalloon(x, z); world.balloon.userData.flame.visible = false; fly = null; burn = false; hud.classList.remove('flying'); view.dist = 11; view.pitch = 0.46;
+    placeBalloon(x, z); const by = ground(x, z); world.balloon.userData.flame.visible = false; fly = null; burn = false; hud.classList.remove('flying'); view.dist = 11; view.pitch = 0.46;
     let px = x, pz = z + 2.6; for (let i = 0; i < 24; i++) { const a = i * 2.4, r = 2.6 + i * 0.12, q = x + Math.sin(a) * r, w = z + Math.cos(a) * r; if (canStand(q, w) && !world.colliders.some(c => Math.hypot(c.x - q, c.z - w) < c.r + 0.4)) { px = q; pz = w; break; } }
-    hero.position.set(px, ground(px, pz), pz); face(x, z); facing += Math.PI; me.F.flown = 1; look(); save();
+    me.F.flown = 1; if (quiet) { hero.position.set(px, ground(px, pz), pz); face(x, z); facing += Math.PI; look(); save(); } else { hero.position.set(x, by + 0.1, z); face(px, pz); hero.rotation.y = facing; leap([px, pz]); }
     if (!quiet) { sound.bump(); const p = PLACES.find(q => Math.hypot(q.x - x, q.z - z) < q.r); if (!p) toast('Safe landing! Out you hop.'); }
   }
   async function skyward() {
@@ -556,7 +592,7 @@ let mapBase = null;
       const got = Math.hypot(p.x - ox, p.z - oz); if (goal) { const d = Math.hypot(goal.x - p.x, goal.z - p.z); if (d > (goal.best ?? 1e9) - 0.02) stuck += dt; else { stuck = 0; goal.best = d; } if (stuck > 0.9) { goal = null; stuck = 0; } }
       steps += got; if (steps > 1.5) { steps = 0; sound.tone(150 + Math.random() * 40, 0.05, 'sine', 0.05, 90); } if (got) touch(); void moved;
     }
-    p.y = lerp(p.y, ground(p.x, p.z) + lift + (zone === 'moon' ? Math.abs(Math.sin(T * 3.4)) * 1.1 * speed : 0), Math.min(1, dt * (lift ? 60 : 14))); hero.rotation.y = lerpA(hero.rotation.y, facing, dt * 11);
+    p.y = lerp(p.y, ground(p.x, p.z) + lift + (zone === 'moon' || acts.boing > 0 ? Math.abs(Math.sin(T * 3.4)) * (acts.boing > 0 ? 1.9 : 1.1) * speed : 0), Math.min(1, dt * (lift ? 60 : 14))); hero.rotation.y = lerpA(hero.rotation.y, facing, dt * 11);
     // follow round behind, gently
     if (want && goal && T - view.touched > 2.5) { const back = facing + Math.PI, d = ((back - view.yaw + Math.PI) % 6.2832 + 6.2832) % 6.2832 - Math.PI; if (Math.abs(d) < 2.4) view.yaw += d * dt * 0.55; }
     if (busy) return;
@@ -608,7 +644,8 @@ async function found(t) { busy = true; goal = null; setNear(null); await gain(t)
     if (e.repeat) return;
     if (ui.innerHTML) { if (e.key === 'Escape' && $('.em-x')) close(); return; }
     if (answer) { answer(k); return; }
-    if (busy) return;
+    if (btns) { const i = k === ' ' ? 0 : k === 'Enter' || k === 'e' ? $('.em-act', hud).children.length - 1 : +k - 1; if (i >= 0 && i < $('.em-act', hud).children.length) btns(i); return; }
+    if (busy) return; if (k === 'b') return openBag();
     if (k === 'Escape' || k === 'p') return openPause(); if (k === 'm') return openMap(); if (k === 'j') return openBook();
     if (!fly && !moving() && (k === ' ' || k === 'Enter' || k === 'e')) { if (near) use(near); return; }
     if (rides.on) { if (k === ' ') { rides.jump(); return; } if (k === 'e' || k === 'Enter') { rides.hop(); return; } }
@@ -634,10 +671,10 @@ async function found(t) { busy = true; goal = null; setNear(null); await gain(t)
   function tick(dt) {
     world.eye = hero.position; life.tick(dt); const place = zone ? world.zones[zone].group : world.main; for (const f of place.userData.live || []) f(T, dt); if (!zone || zone === 'sunken') rides.idle(T);
     for (let i = tweens.length - 1; i >= 0; i--) { const w = tweens[i]; w.t = Math.min(1, w.t + dt / w.sec); w.f(w.t); if (w.t >= 1) { tweens.splice(i, 1); w.ok(); } }
-    const was = moving(); if (fly && !fly.stop) stepFly(dt); if (!fly && !(was && busy && !rides.rail)) rides.step(dt); if (!fly && !was && !moving()) stepWalk(dt); if (fly && !fly.stop && was) rides.stop();
+    const was = moving(); if (fly && !fly.stop) stepFly(dt); if (!fly && !(was && busy && !rides.rail)) rides.step(dt); acts.step(dt); if (!fly && !was && !moving() && !acts.on) stepWalk(dt); if (fly && !fly.stop && was) rides.stop();
     if (rides.on === 'car') { const g = $('.em-petrol i', hud); if (g) { g.style.width = me.F.petrolLeft * 100 + '%'; g.classList.toggle('low', me.F.petrolLeft < 0.25); } }
     cheerT = Math.max(0, cheerT - dt); talking = Math.max(0, talking - dt); shake = Math.max(0, shake - dt);
-    if (!fly && !was) posePerson(hero, T, { speed, cheer: Math.min(1, cheerT * 2) }); else posePerson(hero, T, { cheer: rides.air || rides.rail?.o.hang ? 1 : 0 });
+    if (acts.pose || acts.on) posePerson(hero, T, acts.pose || {}); else if (!fly && !was) posePerson(hero, T, { speed, cheer: Math.min(1, cheerT * 2) }); else posePerson(hero, T, { sit: rides.on && rides.on !== 'subdeep' ? 1 : 0, cheer: rides.air || rides.rail?.o.hang ? 1 : 0 });
     for (const id in world.people) { const g = world.people[id], u = g.userData, wx = g.position.x + (u.ox || 0), d = Math.hypot(wx - hero.position.x, g.position.z - hero.position.z); if (d > 90) { if (d > 1000) continue; if (g.visible && !u.far) { u.far = 1; g.visible = false; } continue; } if (u.far) { u.far = 0; g.visible = !PEOPLE[id].if || !!PEOPLE[id].if(me.F); } if (!g.visible || d > 55) continue; u.wait = d < 3.2 || g === talker; const gait = u.wait ? 0 : u.go || 0; if (d > 9) u.hi = 0; else if (d < 6.5 && !u.hi && !u.busy) { u.hi = 1; u.wave = T + 1.5; } const to = u.busy || gait ? u.home : d < 7 && !fly ? Math.atan2(hero.position.x - wx, hero.position.z - g.position.z) : u.home; g.rotation.y = lerpA(g.rotation.y, to, dt * 4); posePerson(g, T, { speed: gait, cheer: u.busy ? 1 : 0, off: PEOPLE[id].x, talk: (g === talker && talking > 0) || u.wave > T ? 1 : 0 }); }
     if (filling) { flat = Math.min(1, flat + dt / 2.6); world.balloon.userData.setFull(flat); if (flat >= 1) { const f = filling; filling = null; f(); } }
     if (marker.userData.t > 0) { marker.userData.t -= dt * 1.4; const s = Math.max(0.01, marker.userData.t); marker.visible = true; marker.scale.set(1.5 - s * 0.6, 1, 1.5 - s * 0.6); marker.material.opacity = Math.min(1, s * 1.6); } else marker.visible = false;
@@ -649,7 +686,7 @@ async function found(t) { busy = true; goal = null; setNear(null); await gain(t)
     let pull = 1; if (zone && zone !== 'sky') for (; pull > 0.4; pull -= 0.1) { const q = Math.cos(view.pitch) * view.now * pull; if (ground(view.at.x + Math.sin(view.yaw) * q, view.at.z + Math.cos(view.yaw) * q) + 0.8 < view.at.y + Math.sin(view.pitch) * view.now * pull) break; } view.pull = lerp(view.pull ?? 1, pull, Math.min(1, dt * 6));
     const L = view.now * view.pull, cp = Math.cos(view.pitch) * L; cam.position.set(view.at.x + Math.sin(view.yaw) * cp, view.at.y + Math.sin(view.pitch) * L, view.at.z + Math.cos(view.yaw) * cp);
     cam.position.y = Math.max(cam.position.y, ground(cam.position.x, cam.position.z) + 1.1, 0.8); if (shake) { cam.position.x += Math.sin(T * 70) * shake * 0.25; cam.position.y += Math.cos(T * 83) * shake * 0.25; }
-    cam.lookAt(view.at); const portrait = cam.aspect < 1; if (busy && portrait) cam.rotateX(-0.12);
+    cam.lookAt(view.at); if (peeping && peeping.at) { cam.position.set(...peeping.from); cam.position.x += Math.sin(T * 0.4) * 2; cam.position.y = Math.max(cam.position.y, ground(cam.position.x, cam.position.z) + 2); cam.lookAt(...peeping.at); } const portrait = cam.aspect < 1; if (busy && portrait) cam.rotateX(-0.12);
     const n = $('.em-compass svg', hud); if (n) n.style.transform = `rotate(${view.yaw}rad)`;
     const tx = 72 / Q.shadow; sun.target.position.set(Math.round(view.at.x / tx) * tx, view.at.y, Math.round(view.at.z / tx) * tx); sun.position.copy(sun.target.position).addScaledVector(life.dir, 80);
     if (toastT > 0) { toastT -= dt; if (toastT <= 0) $('.em-toast', hud)?.classList.remove('on'); }
@@ -667,12 +704,13 @@ async function found(t) { busy = true; goal = null; setNear(null); await gain(t)
       balloonHit = { x: BARN.x, z: BARN.z, r: 1.35 }; w.colliders.push(balloonHit); balloonThing = { id: 'balloon', x: BARN.x, z: BARN.z, y: 3, r: 3.8, label: 'Balloon' }; w.things.push(balloonThing);
       marker = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.09, 8, 24).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true })); marker.userData.t = 0; scene.add(marker);
       world = w;
-      rides = makeRides({ scene, world, view, held, get me() { return me; }, get F() { return me.F; }, get hero() { return hero; }, get T() { return T; }, get finger() { return finger; }, toast, touch, shake: v => { shake = Math.max(shake, v); }, fade: on => fadeEl.classList.toggle('on', on), hud: id => rideHud(id), landed: () => { facing = hero.rotation.y; speed = 0; view.at.copy(hero.position).y += 1.4; look(); save(); }, empty: noPetrol, lost: async line => { if (busy) return; busy = true; await speak('pip', line); await home(); } });
+      rides = makeRides({ scene, world, view, held, get me() { return me; }, get F() { return me.F; }, get hero() { return hero; }, get T() { return T; }, get finger() { return finger; }, toast, touch, shake: v => { shake = Math.max(shake, v); }, fade: on => fadeEl.classList.toggle('on', on), hud: id => rideHud(id), landed, leap, empty: noPetrol, lost: async line => { if (busy) return; busy = true; await speak('pip', line); await home(); } });
+      acts = makeActs({ scene, world, rides, view, sound, tween, toast, touch, buttons, rest, look, dim, puff: rides.puff, say: (...a) => G.say(...a), ask: (...a) => G.ask(...a), shake: v => { shake = Math.max(shake, v); }, cheer: () => G.cheer(), peep: v => { peeping = v; root.classList.toggle('peep', !!v); if (v) view.peepT = 0; }, get me() { return me; }, get F() { return me.F; }, get hero() { return hero; }, get T() { return T; }, get zone() { return zone; }, get busy() { return busy; } });
       life = makeLife({ scene, cam, world, Q, sun, hemi, sound, toast, view, spotted, people: PEOPLE, puff: rides.puff, get me() { return me; }, get F() { return me.F; }, get hero() { return hero; }, get zone() { return zone; }, get T() { return T; }, get riding() { return !!rides.on; }, get high() { return !!(fly || rides.air || rides.rail); }, get wants() { return goal && goal.thing; }, get dimmed() { return fadeEl.classList.contains('on'); } });
       if (waiting) { const e = waiting; waiting = null; startPlay(e); }
     } catch (e) { console.error(e); ui.innerHTML = '<div class="ui-overlay"><div class="ui-panel"><h2 class="ui-title">Something went wrong</h2><p class="ui-sub">Go back to the menu and try again.</p></div></div>'; }
   })();
-  if (PARAMS.has('eotm')) window.__eotm = { THREE, scene, cam, rcam, view, renderer, get me() { return me; }, get sk() { return sk; }, get hero() { return hero; }, get world() { return world; }, get fly() { return fly; }, get busy() { return busy; }, get goal() { return goal; }, get near() { return near && near.id; }, get rides() { return rides; }, get zone() { return zone; }, get life() { return life; }, setZone, refresh, G, hotSand, moving, setBurn: v => { burn = v; }, go: (x, z) => { goal = { x, z }; stuck = 0; }, tp: (x, z) => { const q = zoneAt(x); if (q !== zone) setZone(q); hero.position.set(x, ground(x, z), z); view.at.copy(hero.position); }, tick, startPlay, ground, canStand };
+  if (PARAMS.has('eotm')) window.__eotm = { THREE, scene, cam, rcam, view, renderer, get me() { return me; }, get sk() { return sk; }, get hero() { return hero; }, get world() { return world; }, get fly() { return fly; }, get busy() { return busy; }, get goal() { return goal; }, get near() { return near && near.id; }, get rides() { return rides; }, get zone() { return zone; }, get life() { return life; }, get acts() { return acts; }, openBag, setZone, refresh, G, hotSand, moving, setBurn: v => { burn = v; }, go: (x, z) => { goal = { x, z }; stuck = 0; }, tp: (x, z) => { const q = zoneAt(x); if (q !== zone) setZone(q); hero.position.set(x, ground(x, z), z); view.at.copy(hero.position); }, tick, startPlay, ground, canStand };
 
   return () => {
     save(); shut(); alive = false; cancelAnimationFrame(raf); ro.disconnect(); music.pause(); music.src = '';
@@ -681,6 +719,7 @@ async function found(t) { busy = true; goal = null; setNear(null); await gain(t)
   };
 }
 const ICON = {
+  bag: '<svg class="ic" viewBox="0 0 24 24"><path d="M5 10.500a7 7 0 0 1 14 0V19a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2z"/><path d="M9 4.200V3.500A1.500 1.500 0 0 1 10.500 2h3A1.500 1.500 0 0 1 15 3.500v.7M8 21v-5.500h8V21M9 10.500h6"/></svg>',
   pencil: '<svg class="ic" viewBox="0 0 24 24"><path d="M4 20l1.500-5L16 4.500l3.500 3.500L9 18.500z"/></svg>',
   map: '<svg class="ic" viewBox="0 0 24 24"><path d="M3.5 6.5 9 4l6 2.5L20.5 4v13.5L15 20l-6-2.5L3.5 20z"/><path d="M9 4v13.5M15 6.5V20"/></svg>',
   book: '<svg class="ic" viewBox="0 0 24 24"><path d="M12 6.5C10 4.8 7 4.5 3.5 5v13.5c3.5-.5 6.5-.2 8.5 1.5 2-1.700 5-2 8.500-1.500V5C17 4.500 14 4.800 12 6.500zM12 6.500V20"/></svg>',

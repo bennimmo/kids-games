@@ -10,7 +10,7 @@ function grow(e) {
 export function load() {
   try {
     const d = JSON.parse(localStorage.getItem(KEY)) || {};
-    const list = (Array.isArray(d.list) ? d.list : []).filter(e => e && typeof e.id === 'string').map(e => grow({ ...fresh(), ...e, look: cleanLook(e.look), F: e.F || {}, rides: e.rides || {}, animals: Array.isArray(e.animals) ? e.animals : [] }));
+    const list = (Array.isArray(d.list) ? d.list : []).filter(e => e && typeof e.id === 'string').map(e => grow({ ...fresh(), ...e, look: cleanLook(e.look), F: e.F || {}, rides: e.rides || {}, animals: Array.isArray(e.animals) ? e.animals : [], fish: Array.isArray(e.fish) ? e.fish : [], best: e.best || {} }));
     return { list, prefs: { music: true, ...(d.prefs || {}) } };
   } catch (e) { return { list: [], prefs: { music: true } }; }
 }
