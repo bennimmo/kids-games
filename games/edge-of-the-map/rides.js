@@ -47,7 +47,7 @@ export function makeRides(X) {
   // ---------------------------------------------------------------- driving
   function sit(r, lift = 0) { const h = X.hero, [a, b, c] = r.D.seat, s = Math.sin(r.ry), q = Math.cos(r.ry); h.position.set(r.x + a * q + c * s, r.y + b + lift, r.z - a * s + c * q); h.rotation.set(0, r.ry, 0); }
   function start(id) {
-    const r = R[id]; if (!r) return; on = r; r.col.r = -1; r.t = r.slow = r.vy = r.v = r.air = 0; X.hero.visible = !r.D.hide;
+    const r = R[id]; if (!r) return; on = r; r.col.r = -1; r.jam = r.t = r.slow = r.vy = r.v = r.air = 0; X.hero.visible = !r.D.hide;
     if (r.D.kind === 'sea' && ground(r.x, r.z) > -0.9) { let best = null; for (let d = 1; d < 24 && !best; d++) for (let a = 0; a < 24; a++) { const x = r.x + Math.sin(a * 0.262) * d, z = r.z + Math.cos(a * 0.262) * d; if (ground(x, z) < -1.2) { best = [x, z, a * 0.262]; break; } } if (best) { r.x = best[0]; r.z = best[1]; r.ry = best[2]; } }
     X.view.yaw = r.ry + Math.PI; X.view.pitch = r.D.cam[1]; X.view.dist = r.D.cam[0]; X.hud(r.id); sit(r); sound.whoosh();
     if (!X.F['drove_' + id]) { X.F['drove_' + id] = 1; X.toast('**Hold** where you want to go. ' + (id === 'boat' || id === 'whale' ? 'Get close to land to hop off.' : ''), true); }
@@ -55,7 +55,7 @@ export function makeRides(X) {
   // what your finger or the keys say: go -1..1, steer -1..1
   function read() {
     const h = X.held, f = X.finger; let go = (h.has('ArrowUp') || h.has('w') ? 1 : 0) - (h.has('ArrowDown') || h.has('s') ? 1 : 0), st = (h.has('ArrowRight') || h.has('d') ? 1 : 0) - (h.has('ArrowLeft') || h.has('a') ? 1 : 0);
-    if (f) { st = clamp((f.x - 0.5) * 3.2, -1, 1); if (Math.abs(st) < 0.12) st = 0; go = f.y > 0.84 ? -1 : 1; } return [go, st];
+    if (f) { st = clamp((f.x - 0.5) * 3.2, -1, 1); if (Math.abs(st) < 0.12) st = 0; go = f.y > 0.84 ? -1 : 1; } if (X.back) go = -1; return [go, st];
   }
   function fits(r, x, z) {
     const D = r.D; if (zoneAt(x) !== (D.zone || null)) return 'edge';
@@ -80,7 +80,7 @@ export function makeRides(X) {
     // move, or slide round what's in the way
     const len = r.v * dt; let why = '';
     if (Math.abs(len) > 1e-4) { let ok = false; for (const a of [0, 0.5, -0.5, 1, -1]) { const x = r.x + Math.sin(r.ry + a) * len, z = r.z + Math.cos(r.ry + a) * len, w = fits(r, x, z); if (!w) { r.x = x; r.z = z; ok = true; if (a) { r.ry += a * dt * 3; r.v *= 1 - dt * 1.5; } break; } why = why || w; }
-      if (!ok) { if (Math.abs(r.v) > 5) { sound.bump(); X.shake(0.25); puff(D.kind === 'sea' ? 'sea' : 'land', r.x + Math.sin(r.ry) * 1.6, r.y + 0.6, r.z + Math.cos(r.ry) * 1.6, 5); } r.v *= -0.3; } }
+      if (!ok) { if (Math.abs(r.v) > 5) { sound.bump(); X.shake(0.25); puff(D.kind === 'sea' ? 'sea' : 'land', r.x + Math.sin(r.ry) * 1.6, r.y + 0.6, r.z + Math.cos(r.ry) * 1.6, 5); } r.v *= -0.3; } if (ok || go <= 0) r.jam = 0; else if ((r.jam = (r.jam || 0) + dt) > 0.5) { r.jam = -5; X.stuck(); } }
     if (SAY[why] && said < 0) { said = 5; X.toast(SAY[why]); }
     // up and down
     let pitch = 0, roll = -r.st * 0.05 * clamp(r.v / 8, -1, 1), lift = 0; const s = Math.sin(r.ry), c = Math.cos(r.ry), k = Math.floor(X.T * 12) / 12;

@@ -193,7 +193,7 @@ export function mount(stage) {
 
   // ---------------------------------------------------------------- playing
   const view = { yaw: 0, pitch: 0.46, dist: 11, at: new THREE.Vector3(), touched: 0, focus: null };
-  let goal = null, stuck = 0, speed = 0, facing = 0, busy = false, burn = false, fly = null, near = null, cheerT = 0, talker = null, steps = 0, flat = 1, paused = false;
+  let goal = null, back = false, stuck = 0, speed = 0, facing = 0, busy = false, burn = false, fly = null, near = null, cheerT = 0, talker = null, steps = 0, flat = 1, paused = false;
   let rides = null, acts = null, pals = null, peeping = null, zone = null, seated = false, finger = null; // seated = in a cart that has stopped for a moment
   const moving = () => rides && (rides.on || rides.rail || rides.air || seated || (pals && pals.with));
   const tweens = [], tween = (sec, f) => new Promise(ok => tweens.push({ t: 0, sec, f, ok }));
@@ -252,16 +252,17 @@ export function mount(stage) {
     hud.innerHTML = `<button class="ui-hud-btn em-bag" aria-label="My bag">${ICON.bag}</button><div class="em-right"><button class="ui-hud-btn em-map" aria-label="Map">${ICON.map}</button><button class="ui-hud-btn em-book" aria-label="Journal">${ICON.book}</button><button class="ui-hud-btn em-pause" aria-label="Pause">${icon('pause')}</button><div class="em-compass"><i>N</i><svg viewBox="0 0 40 40"><path d="M20 5l6 15h-12z" fill="#ff5a4a"/><path d="M20 35l6-15h-12z" fill="#fff"/></svg></div></div>
       <div class="em-toast"></div><div class="em-act"></div>
       <div class="em-fly"><div class="em-gas"><span>Gas</span><div><i></i></div></div><div class="em-drift"></div><button class="em-burn">${ICON.flame}<b>Hold to go up</b></button><button class="ui-btn small em-pip">Call Pip</button></div>
-      <div class="em-ride"><div class="em-gas em-petrol"><span>Petrol</span><div><i></i></div></div><button class="ui-btn big em-jump">Jump!</button><button class="ui-btn primary big em-hop">Hop off</button></div>
+      <div class="em-ride"><div class="em-gas em-petrol"><span>Petrol</span><div><i></i></div></div><button class="ui-btn big em-jump">Jump!</button><button class="ui-btn big em-back2">Go back</button><button class="ui-btn primary big em-hop">Hop off</button></div>
       <button class="ui-btn big em-glide">Glide</button><button class="ui-hud-btn em-chat" aria-label="Talk to others">${ICON.chat}<i></i></button><button class="ui-btn primary big em-in"></button>`; click($('.em-chat', hud), () => !busy && openTalk()); click($('.em-in', hud), () => pals.hopIn(pals.S.lift)); pals.count();
     click($('.em-map', hud), () => !busy && !rides.air && openMap()); click($('.em-book', hud), () => !busy && !rides.air && openBook());
     click($('.em-bag', hud), () => !busy && !rides.air && openBag()); click($('.em-hop', hud), () => !busy && (pals.with ? pals.hopOff() : rides.hop())); click($('.em-jump', hud), () => rides.jump()); click($('.em-glide', hud), () => { if (!busy && !fly && !moving() && rides.ready()) { setNear(null); goal = null; rides.glide(); } }); click($('.em-pause', hud), openPause);
     click($('.em-pip', hud), () => callPip());
     const b = $('.em-burn', hud), on = e => { e.preventDefault(); e.stopPropagation(); burn = true; b.classList.add('on'); try { b.setPointerCapture(e.pointerId); } catch (x) { /* */ } }, off = () => { burn = false; b.classList.remove('on'); };
     b.addEventListener('pointerdown', on); for (const n of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(n, off); b.addEventListener('contextmenu', e => e.preventDefault());
+    { const k = $('.em-back2', hud), off = () => { back = false; k.classList.remove('on'); }; k.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); back = true; k.classList.add('on'); k.classList.remove('hint'); try { k.setPointerCapture(e.pointerId); } catch (x) { /* */ } }); for (const n of ['pointerup', 'pointercancel', 'lostpointercapture']) k.addEventListener(n, off); k.addEventListener('contextmenu', e => e.preventDefault()); }
     near = null; hud.classList.toggle('flying', !!fly); rideHud(rides.air ? 'glider' : rides.on);
   }
-  function rideHud(id) { hud.classList.toggle('riding', !!id); hud.classList.toggle('drive', !!id && id !== 'rail' && id !== 'glider'); $('.em-jump', hud).hidden = id !== 'whale'; $('.em-petrol', hud).hidden = id !== 'car'; if (id) { setNear(null); goal = null; $('.em-glide', hud).classList.remove('on'); } }
+  function rideHud(id) { hud.classList.toggle('riding', !!id); hud.classList.toggle('drive', !!id && id !== 'rail' && id !== 'glider'); back = false; { const k = $('.em-back2', hud); k.hidden = !['car', 'bike', 'boat', 'whale', 'subdeep'].includes(id); k.classList.remove('on', 'hint'); } $('.em-jump', hud).hidden = id !== 'whale'; $('.em-petrol', hud).hidden = id !== 'car'; if (id) { setNear(null); goal = null; $('.em-glide', hud).classList.remove('on'); } }
   let toastT = 0;
   function toast(s, long) { const t = $('.em-toast', hud); if (!t) return; t.innerHTML = rich(s); t.classList.add('on'); toastT = long ? 6 : 3.2; }
   function labelOf(t) { if (typeof t.label === 'function') return t.label(me.F); if (t.id !== 'balloon') return t.label; return zone ? 'Get in the balloon' : me.F.tank === 'full' ? 'Fill the balloon' : me.F.fixed && me.fuel > 0.3 ? 'Climb in' : 'Look at the balloon'; }
@@ -419,7 +420,7 @@ export function mount(stage) {
     click($('.ui-btn'), () => { sound.pop(); ui.innerHTML = ''; ok(); });
   }
   const close = () => { ui.innerHTML = ''; paused = false; last = performance.now(); };
-  function panel(html, cls = '') { paused = true; held.clear(); burn = false; goal = null; ui.innerHTML = `<div class="ui-overlay"><div class="ui-panel wide ${cls}"><button class="ui-btn round small em-x" aria-label="Close">${icon('close')}</button>${html}</div></div>`; click($('.em-x'), () => { sound.pop(); close(); }); }
+  function panel(html, cls = '') { paused = true; back = false; held.clear(); burn = false; goal = null; ui.innerHTML = `<div class="ui-overlay"><div class="ui-panel wide ${cls}"><button class="ui-btn round small em-x" aria-label="Close">${icon('close')}</button>${html}</div></div>`; click($('.em-x'), () => { sound.pop(); close(); }); }
   function openMuseum() { later = () => panel(`<div class="ui-kicker">Kettle Town Museum</div><h2 class="ui-title">${me.got.length} of ${TREASURES.length} treasures</h2><div class="em-mus">${TREASURES.map(t => { const g = me.got.includes(t.id); return `<div class="${g ? 'got' : ''}" style="--c:${swatch(t.c)}"><i>${g ? icon('star') : '?'}</i><b>${g ? esc(t.name) : 'Empty shelf'}</b><small>${g ? esc(t.say) : `Somewhere near ${esc(NEAR[t.at])}`}</small></div>`; }).join('')}</div>`); }
   function openBook(tab = 'todo', pg = 0) {
     $('.em-book', hud)?.classList.remove('new');
@@ -673,7 +674,7 @@ async function found(t) { busy = true; goal = null; setNear(null); await gain(t)
     if (rides.on) { if (k === ' ') { rides.jump(); return; } if (k === 'e' || k === 'Enter') { rides.hop(); return; } }
     held.add(k);
   };
-  addEventListener('keydown', onKey); addEventListener('keyup', onKey); const blur = () => { held.clear(); burn = false; finger = null; }; addEventListener('blur', blur);
+  addEventListener('keydown', onKey); addEventListener('keyup', onKey); const blur = () => { held.clear(); back = false; burn = false; finger = null; }; addEventListener('blur', blur);
   const ro = new ResizeObserver(resize); ro.observe(root);
 
   // ---------------------------------------------------------------- loop
@@ -726,7 +727,7 @@ async function found(t) { busy = true; goal = null; setNear(null); await gain(t)
       balloonHit = { x: BARN.x, z: BARN.z, r: 1.35 }; w.colliders.push(balloonHit); balloonThing = { id: 'balloon', x: BARN.x, z: BARN.z, y: 3, r: 3.8, label: 'Balloon' }; w.things.push(balloonThing);
       marker = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.09, 8, 24).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true })); marker.userData.t = 0; scene.add(marker);
       world = w;
-      rides = makeRides({ scene, world, view, held, get me() { return me; }, get F() { return me.F; }, get hero() { return hero; }, get T() { return T; }, get finger() { return finger; }, toast, touch, shake: v => { shake = Math.max(shake, v); }, fade: on => fadeEl.classList.toggle('on', on), hud: id => rideHud(id), landed, leap, empty: noPetrol, lost: async line => { if (busy) return; busy = true; await speak('pip', line); await home(); } });
+      rides = makeRides({ scene, world, view, held, get back() { return back; }, stuck: () => { $('.em-back2', hud)?.classList.add('hint'); toast('Stuck? Hold **Go back**.'); }, get me() { return me; }, get F() { return me.F; }, get hero() { return hero; }, get T() { return T; }, get finger() { return finger; }, toast, touch, shake: v => { shake = Math.max(shake, v); }, fade: on => fadeEl.classList.toggle('on', on), hud: id => rideHud(id), landed, leap, empty: noPetrol, lost: async line => { if (busy) return; busy = true; await speak('pip', line); await home(); } });
       pals = makePals({ scene, cam, world, rides, view, sound, toast, tween, touch, refresh, root, hud, low: Q.shadow <= 1024, dim, setZone, leap, puff: rides.puff, rideHud, cheer: () => G.cheer(), pages: () => me.F.done || (pageCount(me.F) === 7), goTo: (x, z) => { if (x === null) { goal = null; return; } goal = { x, z }; stuck = 0; }, bring: async (x, z) => { busy = true; await dim(1); setZone(zoneAt(x)); arriveAt(x, z); await dim(0); busy = false; save(); }, lost: async line => { if (busy) return; busy = true; await speak('pip', line); await home(); }, mine: myState, moving: () => !!(fly || moving() || acts.on), get me() { return me; }, get hero() { return hero; }, get zone() { return zone; }, get T() { return T; }, get busy() { return busy; } });
       acts = makeActs({ scene, get pals() { return pals; }, world, rides, view, sound, tween, toast, touch, buttons, rest, look, dim, puff: rides.puff, say: (...a) => G.say(...a), ask: (...a) => G.ask(...a), shake: v => { shake = Math.max(shake, v); }, cheer: () => G.cheer(), peep: v => { peeping = v; root.classList.toggle('peep', !!v); if (v) view.peepT = 0; }, get me() { return me; }, get F() { return me.F; }, get hero() { return hero; }, get T() { return T; }, get zone() { return zone; }, get busy() { return busy; } });
       life = makeLife({ shared: () => pals.clock(), scene, cam, world, Q, sun, hemi, sound, toast, view, spotted, people: PEOPLE, puff: rides.puff, get me() { return me; }, get F() { return me.F; }, get hero() { return hero; }, get zone() { return zone; }, get T() { return T; }, get riding() { return !!rides.on; }, get high() { return !!(fly || rides.air || rides.rail); }, get wants() { return goal && goal.thing; }, get dimmed() { return fadeEl.classList.contains('on'); } });

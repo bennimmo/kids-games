@@ -81,6 +81,7 @@ A 3D clay explorer story for ages 7 to 10. Players read everything themselves.
 - Story: find Captain Wren's 7 journal pages, then the Source, then the ending. Free to explore in most orders. Pip gives a hint for what to do next (`nextHint` in `tale.js`).
 - Places: Kettle Town, Bubble Bog, Deep Wood, Snowy Peaks, Wreck Coast, Star Hill, Dry Sands, the Hidden Isles. "Inside" places (`zones.js`): Old Mine, Sunken City, Sky Islands, the Moon, the Source.
 - 12 rides (`rides.js`, list in `tale.js` `RIDES`). You pass them broken and find what fixes them later: balloon, car, bike, boat, whale, zip wire, mine cart, sledge, train, submarine, rocket, glider.
+- Stuck in the car, bike, boat, whale or submarine? Hold **Go back** (or the down arrow).
 - Fuel rule: the first fill fixes a ride for good. Each tank is one good trip. Run out and you land, or Pip tows you to a pump. The bigger gas tank reaches the top wind.
 - Wind: low blows east, high blows north, top (big tank) goes to the Sky Islands.
 - 40 treasures for the museum. 3, 6, 10, 15, 20, 28 and 40 unlock hats. 5 feathers make the glider.
