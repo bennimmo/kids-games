@@ -20,6 +20,7 @@ import { makeLife } from './life.js';
 import { SPECIES, SPOT } from './animals.js';
 import { makeActs, FISH, fishGeo } from './acts.js';
 import { ITEMS, carrying } from './bag.js';
+import { makePals, SAY } from './pals.js';
 import { openSketch } from './sketch.js';
 import { load, store, fresh, MAX } from './save.js';
 
@@ -181,7 +182,7 @@ export function mount(stage) {
       $$('[data-tg]', opts).forEach(b => click(b, () => { L[b.dataset.tg] = L[b.dataset.tg] ? 0 : 1; change(); }));
       $$('[data-c]', opts).forEach(b => click(b, () => { L[b.dataset.c] = +b.dataset.v; change(); }));
     }
-    const finish = () => { E.name = E.name.trim() || 'Blue'; E.look = cleanLook(L); sound.win(); ui.innerHTML = ''; if (back) { dressHero(); backToGame(); syncTank(); save(); } else startPlay(E); };
+    const finish = () => { E.name = E.name.trim() || 'Blue'; E.look = cleanLook(L); sound.win(); ui.innerHTML = ''; if (back) { dressHero(); backToGame(); syncTank(); save(); pals.myCard(); } else startPlay(E); };
     const next = () => { if (back || tab === 'name') return finish(); tab = TABS[TABS.findIndex(t => t[0] === tab) + 1][0]; opts.scrollTop = 0; sound.pop(); draw(); };
     $$('.em-tabs button').forEach(b => click(b, () => { tab = b.dataset.t; opts.scrollTop = 0; sound.pop(); draw(); }));
     click($('.em-next'), next); click($('.em-dice'), () => { L = randomLook(have); change(); });
@@ -193,8 +194,8 @@ export function mount(stage) {
   // ---------------------------------------------------------------- playing
   const view = { yaw: 0, pitch: 0.46, dist: 11, at: new THREE.Vector3(), touched: 0, focus: null };
   let goal = null, stuck = 0, speed = 0, facing = 0, busy = false, burn = false, fly = null, near = null, cheerT = 0, talker = null, steps = 0, flat = 1, paused = false;
-  let rides = null, acts = null, peeping = null, zone = null, seated = false, finger = null; // seated = in a cart that has stopped for a moment
-  const moving = () => rides && (rides.on || rides.rail || rides.air || seated);
+  let rides = null, acts = null, pals = null, peeping = null, zone = null, seated = false, finger = null; // seated = in a cart that has stopped for a moment
+  const moving = () => rides && (rides.on || rides.rail || rides.air || seated || (pals && pals.with));
   const tweens = [], tween = (sec, f) => new Promise(ok => tweens.push({ t: 0, sec, f, ok }));
   const held = new Set();
   let balloonHit = null, balloonThing = null, marker = null;
@@ -223,7 +224,7 @@ export function mount(stage) {
     let p = me.pos || [2.5, 9.5]; if (!canStand(...p)) p = [2.5, 9.5]; setZone(zoneAt(p[0])); hero.position.set(p[0], ground(...p), p[1]); hero.rotation.y = facing = me.pos ? 0 : 2.6; me.pos = p;
     view.yaw = 0.25; view.dist = 11; view.pitch = 0.46; view.at.copy(hero.position).y += 1.4; goal = null; fly = null; busy = false; paused = false; near = null; talker = null;
     const b = me.balloon || [BARN.x, BARN.z]; placeBalloon(b[0], b[1]); flat = me.F.fixed ? 1 : 0; world.balloon.userData.setFull(flat);
-    acts.reset(); buttons(null); life.start(); rides.stop(); rides.reset(); syncTank(); buildHud(); look(); save(); playMusic();
+    acts.reset(); buttons(null); life.start(); rides.stop(); rides.reset(); syncTank(); buildHud(); look(); save(); playMusic(); pals.close(); if (me.F.journal) pals.open();
     if (!me.F.journal) run('intro'); else toast(`Welcome back, ${me.name}!`);
   }
   function placeBalloon(x, z) {
@@ -252,9 +253,9 @@ export function mount(stage) {
       <div class="em-toast"></div><div class="em-act"></div>
       <div class="em-fly"><div class="em-gas"><span>Gas</span><div><i></i></div></div><div class="em-drift"></div><button class="em-burn">${ICON.flame}<b>Hold to go up</b></button><button class="ui-btn small em-pip">Call Pip</button></div>
       <div class="em-ride"><div class="em-gas em-petrol"><span>Petrol</span><div><i></i></div></div><button class="ui-btn big em-jump">Jump!</button><button class="ui-btn primary big em-hop">Hop off</button></div>
-      <button class="ui-btn big em-glide">Glide</button>`;
+      <button class="ui-btn big em-glide">Glide</button><button class="ui-hud-btn em-chat" aria-label="Talk to others">${ICON.chat}<i></i></button><button class="ui-btn primary big em-in"></button>`; click($('.em-chat', hud), () => !busy && openTalk()); click($('.em-in', hud), () => pals.hopIn(pals.S.lift)); pals.count();
     click($('.em-map', hud), () => !busy && !rides.air && openMap()); click($('.em-book', hud), () => !busy && !rides.air && openBook());
-    click($('.em-bag', hud), () => !busy && !rides.air && openBag()); click($('.em-hop', hud), () => !busy && rides.hop()); click($('.em-jump', hud), () => rides.jump()); click($('.em-glide', hud), () => { if (!busy && !fly && !moving() && rides.ready()) { setNear(null); goal = null; rides.glide(); } }); click($('.em-pause', hud), openPause);
+    click($('.em-bag', hud), () => !busy && !rides.air && openBag()); click($('.em-hop', hud), () => !busy && (pals.with ? pals.hopOff() : rides.hop())); click($('.em-jump', hud), () => rides.jump()); click($('.em-glide', hud), () => { if (!busy && !fly && !moving() && rides.ready()) { setNear(null); goal = null; rides.glide(); } }); click($('.em-pause', hud), openPause);
     click($('.em-pip', hud), () => callPip());
     const b = $('.em-burn', hud), on = e => { e.preventDefault(); e.stopPropagation(); burn = true; b.classList.add('on'); try { b.setPointerCapture(e.pointerId); } catch (x) { /* */ } }, off = () => { burn = false; b.classList.remove('on'); };
     b.addEventListener('pointerdown', on); for (const n of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(n, off); b.addEventListener('contextmenu', e => e.preventDefault());
@@ -273,7 +274,7 @@ export function mount(stage) {
     if (!t) { a.innerHTML = ''; return; } t._lab = lab;
     a.innerHTML = `<button class="ui-btn primary big">${esc(lab)}</button>`; click(a.firstChild, () => use(t));
   }
-  function use(t) { if (busy || fly || paused || moving()) return; goal = null; held.clear(); sound.pop(); face(t.x, t.z); run(t.id, t); }
+  function use(t) { if (busy || fly || paused || moving()) return; goal = null; pals.unfollow(); pals.menu(null); held.clear(); sound.pop(); face(t.x, t.z); run(t.id, t); }
   const face = (x, z) => { facing = Math.atan2(x - hero.position.x, z - hero.position.z); };
 
   // --- scripts
@@ -303,24 +304,24 @@ export function mount(stage) {
     async go(id, x, z, { say } = {}) { await dim(1); seated = false; setZone(id); arriveAt((id ? ZONES[id].x : 0) + x, z); await dim(0); if (say) toast(say); },
     async zip(dir) { { const [a, b] = world.zipY, q = dir > 0 ? [-258.5, a - 2.6, 8] : [-279.5, b - 2.6, 8]; await acts.hop(q, { arc: 0.8 }); } const [a, b] = world.zipY, A = [-258.5, a, 8], B = [-279.5, b, 8], m = [-269, Math.min(a, b) - 0.5, 8]; sound.whoosh(); await rides.ride(null, dir > 0 ? [A, m, B] : [B, m, A], { speed: 11, v0: 3, seat: [0, -2.6, 0], swing: 1, hang: 1, cam: [10, 0.3], side: 0.9 }); await getOut(dir > 0 ? -281.5 : -256, 8.6); },
     async cart(k) {
-      if (k === 0) { const c = world.cart.position; await acts.hop([c.x, c.y + 0.9, c.z], { ry: 0.5 }); acts.pose = { sit: 1 }; await acts.squash(world.cart); acts.pose = null; await dim(1); setZone('mine'); } const x = ZONES.mine.x, z = world.zones.mine, pts = TRACK[k].map(p => [p[0] + x, p[1] + 0.05, p[2]]); seated = true;
+      if (k === 0) { await pals.aboard('cart', world.cart); const c = world.cart.position; await acts.hop([c.x, c.y + 0.9, c.z], { ry: 0.5 }); acts.pose = { sit: 1 }; await acts.squash(world.cart); acts.pose = null; await dim(1); setZone('mine'); } const x = ZONES.mine.x, z = world.zones.mine, pts = TRACK[k].map(p => [p[0] + x, p[1] + 0.05, p[2]]); seated = true;
       hero.position.set(...pts[0]); if (k === 0) { view.at.copy(hero.position); view.yaw = -2; dim(0); } await rides.ride(z.cart, pts, { speed: 13, v0: 4, acc: 1, roll: 1, ox: x, seat: [0, 1, 0], cam: [9, 0.42], jig: 0.04, clack: 1, side: 0.25 });
     },
-    async arrive() { seated = false; await getOut(ZONES.mine.x + 6, 10); sound.bump(); G.cheer(); },
-    async train(dir) { { const t = world.train, r = t.rotation.y; await acts.hop([t.position.x - Math.sin(r) * 1.7, t.position.y + 0.95, t.position.z - Math.cos(r) * 1.7], { ry: r, arc: 1.8 }); await acts.squash(t, 0.06); }
+    async arrive() { seated = false; pals.S.board = null; await getOut(ZONES.mine.x + 6, 10); sound.bump(); G.cheer(); },
+    async train(dir) { await pals.aboard('train', world.train); { const t = world.train, r = t.rotation.y; await acts.hop([t.position.x - Math.sin(r) * 1.7, t.position.y + 0.95, t.position.z - Math.cos(r) * 1.7], { ry: r, arc: 1.8 }); await acts.squash(t, 0.06); }
       const q = world.TRAIN.map(p => [p[0], p[1] + 0.1, p[2]]), pts = dir > 0 ? q : [...q].reverse(); me.F.trainUp = dir > 0 ? 0 : 1; refresh(); sound.tone(520, 0.5, 'triangle', 0.2, 500); sound.tone(660, 0.5, 'triangle', 0.2, 640); setTimeout(() => alive && sound.tone(520, 0.9, 'triangle', 0.2, 500), 620);
       await rides.ride(world.train, pts, { speed: 13, acc: 0.7, seat: [0, 0.95, -1.7], cam: [15, 0.34], side: 0.75, smoke: 1, clack: 1, dark: dir > 0 ? [0.24, 0.42] : [0.58, 0.76] }); me.F.trainUp = dir > 0 ? 1 : 0; refresh(); if (dir > 0) await getOut(101.5, -109); else await getOut(58.4, -34);
     },
     async launch(dir) {
       const a = world.rocket, up = { up: 1, hide: 1, fire: 1, speed: 46, acc: 0.42, stop: false, cam: [17, 0.12] }; if (!world.zones.moon) buildZone('moon', world, Q); const b = world.zones.moon.rocket, bx = ZONES.moon.x, by = ground(bx - 6, 22) + 0.35, ay = ground(91, -127) + 0.35, down = { ...up, speed: 26, v0: 20, acc: 1.2, stop: true, spin: 1.2, cam: [17, 0.3] };
-      setNear(null); { const q = dir > 0 ? [91, ay + 2.4, -126] : [bx - 6, by + 2.4, 23]; await acts.hop(q, { arc: 1.6 }); hero.visible = false; sound.bump(); await acts.squash(dir > 0 ? a : b, 0.06); } for (const n of ['3', '2', '1']) { toast(`**${n}**`); sound.tok(); await tween(0.75, () => {}); } sound.noise(3.5, 500, 0.4); shake = 1.2;
-      if (dir > 0) { await rides.ride(a, [[91, ay, -127], [91, ay + 40, -127], [91, ay + 95, -127]], up); await dim(1); a.position.set(91, ay, -127); setZone('moon'); dim(0); await rides.ride(b, [[bx - 6, by + 60, 22], [bx - 6, by + 25, 22], [bx - 6, by, 22]], { ...down, ox: bx }); b.position.set(-6, by, 22); hero.position.set(bx - 6, by + 2.4, 23); await getOut(bx + 1, 18); }
-      else { await rides.ride(b, [[bx - 6, by, 22], [bx - 6, by + 30, 22], [bx - 6, by + 70, 22]], { ...up, ox: bx }); await dim(1); b.position.set(-6, by, 22); setZone(null); dim(0); await rides.ride(a, [[91, ay + 60, -127], [91, ay + 25, -127], [91, ay, -127]], down); a.position.set(91, ay, -127); hero.position.set(91, ay + 2.4, -126); await getOut(97, -123); }
+      setNear(null); { const q = dir > 0 ? [91, ay + 2.4, -126] : [bx - 6, by + 2.4, 23]; await acts.hop(q, { arc: 1.6 }); hero.visible = false; sound.bump(); await acts.squash(dir > 0 ? a : b, 0.06); await pals.aboard('rocket', dir > 0 ? a : b); } for (const n of ['3', '2', '1']) { toast(`**${n}**`); sound.tok(); await tween(0.75, () => {}); } sound.noise(3.5, 500, 0.4); shake = 1.2;
+      if (dir > 0) { await rides.ride(a, [[91, ay, -127], [91, ay + 40, -127], [91, ay + 95, -127]], up); await dim(1); b.position.y = by + 60; pals.boardOn(b); a.position.set(91, ay, -127); setZone('moon'); dim(0); await rides.ride(b, [[bx - 6, by + 60, 22], [bx - 6, by + 25, 22], [bx - 6, by, 22]], { ...down, ox: bx }); b.position.set(-6, by, 22); hero.position.set(bx - 6, by + 2.4, 23); await getOut(bx + 1, 18); }
+      else { await rides.ride(b, [[bx - 6, by, 22], [bx - 6, by + 30, 22], [bx - 6, by + 70, 22]], { ...up, ox: bx }); await dim(1); a.position.y = ay + 60; pals.boardOn(a); b.position.set(-6, by, 22); setZone(null); dim(0); await rides.ride(a, [[91, ay + 60, -127], [91, ay + 25, -127], [91, ay, -127]], down); a.position.set(91, ay, -127); hero.position.set(91, ay + 2.4, -126); await getOut(97, -123); }
     },
     async dive(dir) {
       const [x, z] = world.subAt, r = rides.R.subdeep, ox = ZONES.sunken.x, y = () => ground(ox + 5, 33) + 2.4, o = { hide: 1, speed: 9, cam: [14, 0.34] }; if (!world.zones.sunken) buildZone('sunken', world, Q);
-      if (dir > 0) { await acts.hop([x, 1.7, z], { arc: 1.8 }); hero.visible = false; sound.bump(); await acts.squash(world.sub, 0.08); sound.splash(); await rides.ride(world.sub, [[x, 0.1, z], [x - 8, 0.1, z], [x - 15, -1.6, z], [x - 21, -6, z]], { ...o, stop: false }); await dim(1); world.sub.position.set(x, 0.1, z); world.sub.rotation.set(0, -Math.PI / 2, 0); setZone('sunken'); dim(0); await rides.ride(r.obj, [[ox + 14, 24, 62], [ox + 10, 13, 50], [ox + 5, y(), 33]], o); rides.park(r, ox + 5, 33, Math.PI); hero.position.set(ox + 5, y() + 1.4, 33); await getOut(ox + 1, 30); }
-      else { await acts.hop([r.x, r.y + 1.4, r.z], { arc: 1.6 }); hero.visible = false; sound.bump(); await rides.ride(r.obj, [[r.x, r.y, r.z], [r.x + Math.sin(r.ry) * 9, r.y + 4, r.z + Math.cos(r.ry) * 9], [r.x + Math.sin(r.ry) * 16, r.y + 16, r.z + Math.cos(r.ry) * 16]], { ...o, stop: false }); await dim(1); rides.park(r, ox + 5, 33, Math.PI); setZone(null); arriveAt(x + 6, 70); await dim(0); }
+      if (dir > 0) { await acts.hop([x, 1.7, z], { arc: 1.8 }); hero.visible = false; sound.bump(); await pals.aboard('sub', world.sub); await acts.squash(world.sub, 0.08); sound.splash(); await rides.ride(world.sub, [[x, 0.1, z], [x - 8, 0.1, z], [x - 15, -1.6, z], [x - 21, -6, z]], { ...o, stop: false }); await dim(1); pals.boardOn(r.obj); world.sub.position.set(x, 0.1, z); world.sub.rotation.set(0, -Math.PI / 2, 0); setZone('sunken'); dim(0); await rides.ride(r.obj, [[ox + 14, 24, 62], [ox + 10, 13, 50], [ox + 5, y(), 33]], o); rides.park(r, ox + 5, 33, Math.PI); hero.position.set(ox + 5, y() + 1.4, 33); await getOut(ox + 1, 30); }
+      else { await acts.hop([r.x, r.y + 1.4, r.z], { arc: 1.6 }); hero.visible = false; sound.bump(); await pals.aboard('sub', r.obj); await rides.ride(r.obj, [[r.x, r.y, r.z], [r.x + Math.sin(r.ry) * 9, r.y + 4, r.z + Math.cos(r.ry) * 9], [r.x + Math.sin(r.ry) * 16, r.y + 16, r.z + Math.cos(r.ry) * 16]], { ...o, stop: false }); await dim(1); pals.S.board = null; rides.park(r, ox + 5, 33, Math.PI); setZone(null); arriveAt(x + 6, 70); await dim(0); }
     },
     async flyDown() { // from the Sky Islands (or the Source) back to the big world
       if (zone !== 'sky') { await home(); return; }
@@ -347,12 +348,12 @@ export function mount(stage) {
       if (first) { await G.say(null, 'The balloon swells, and wobbles, and stands up **tall**.'); await card('New ride', 'Hot air balloon', 'It is yours for good. A full tank lasts for one good trip. Fill it again at any gold bubbles.', 'Brilliant!'); await G.say('juno', 'It works! It WORKS!', '**Low** wind goes to the coast. **High** wind goes to the peaks. Pip told me.'); }
       const i = await G.ask(null, 'Ready to take off?', ['Yes!', 'Not yet']); if (i === 0) G.takeOff();
     },
-    takeOff() { later = async () => { const m = me; busy = true; const b = world.balloon.position; await acts.hop([b.x, b.y + 0.1, b.z], { arc: 2 }); await acts.squash(world.balloon, 0.04); if (!alive || me !== m) return; busy = false; takeOff(); }; },
+    takeOff() { later = async () => { const m = me; busy = true; const b = world.balloon.position; await acts.hop([b.x, b.y + 0.1, b.z], { arc: 2 }); await acts.squash(world.balloon, 0.04); await pals.aboard('balloon', world.balloon); if (!alive || me !== m) return; busy = false; pals.S.board = null; takeOff(); }; },
   };
   let later = null, filling = null, shake = 0;
   async function run(id, t) {
     const s = t && t.act && acts.can(t.act) ? () => acts.run(t) : SCRIPTS[id] || (t && t.lines ? q => q.say(null, ...t.lines) : id === 'rest' ? rest : id === 'bounce' ? () => bounce(t) : null); if (!s || busy) return; busy = true; setNear(null); talker = t && t.person ? world.people[t.person] : null; const m = me;
-    try { await s(G); } finally { if (alive && m === me) { busy = false; buttons(null); talker = null; view.focus = null; sayEl.innerHTML = ''; answer = null; syncTank(); refresh(); save(); const f = later; later = null; if (f) f(); } }
+    try { await s(G); } finally { if (alive && m === me) { busy = false; pals.S.board = null; if (me.F.journal) pals.open(); buttons(null); talker = null; view.focus = null; sayEl.innerHTML = ''; answer = null; syncTank(); refresh(); save(); const f = later; later = null; if (f) f(); } }
   }
   // climb in, and climb out again
   async function board(id) { const m = me, [x, y, z, ry] = rides.seatOf(id); busy = true; await acts.hop([x, y, z], { ry, arc: id === 'whale' ? 3 : id === 'boat' ? 2 : 1.1 }); if (!alive || me !== m) return; if (id === 'subdeep') hero.visible = false; else acts.pose = { sit: 1 }; sound.bump(); acts.squash(rides.R[id].obj, id === 'whale' ? 0.05 : 0.14); await tween(0.3, () => {}); if (!alive || me !== m) return; acts.pose = null; busy = false; rides.start(id); }
@@ -458,15 +459,17 @@ export function mount(stage) {
   }
   function openPause() {
     if (busy) return;
-    panel(`<div class="ui-kicker">${esc(me.name)}</div><h2 class="ui-title">Paused</h2><p class="ui-sub">Your game saves by itself.</p><div class="em-col"><button class="ui-btn primary big a">${icon('play')}Keep exploring</button><button class="ui-btn b">Call Pip to tow me home</button><button class="ui-btn c">${db.prefs.music ? 'Music: on' : 'Music: off'}</button><button class="ui-btn d">Change explorer</button></div><p class="em-hint">${TOUCH ? 'Tap to walk. Drag to look round. Pinch to zoom.' : 'Click to walk, or use the arrow keys. Drag to look round. Space to talk.'}</p>`);
+    panel(`<div class="ui-kicker">${esc(me.name)}</div><h2 class="ui-title">Paused</h2><p class="ui-sub">Your game saves by itself.</p><div class="em-col"><button class="ui-btn primary big a">${icon('play')}Keep exploring</button><button class="ui-btn b">Call Pip to tow me home</button><button class="ui-btn c">${db.prefs.music ? 'Music: on' : 'Music: off'}</button><button class="ui-btn o">${me.solo ? 'Play with others: off' : 'Play with others: on'}</button>${pals.hidden() ? '<button class="ui-btn u">Show hidden explorers</button>' : ''}<button class="ui-btn d">Change explorer</button></div><p class="em-hint">${TOUCH ? 'Tap to walk. Drag to look round. Pinch to zoom.' : 'Click to walk, or use the arrow keys. Drag to look round. Space to talk.'}</p>`);
     click($('.a'), () => { sound.pop(); close(); }); click($('.b'), () => { close(); callPip(); });
     click($('.c'), e => { db.prefs.music = !db.prefs.music; store(db); playMusic(); e.target.textContent = db.prefs.music ? 'Music: on' : 'Music: off'; });
-    click($('.d'), () => { if (fly) { setZone(null); land(BARN.x, BARN.z, true); } if (rides.on && !rides.hop(false, true)) { rides.stop(); rides.reset(true); arriveAt(BARN.x, BARN.z + 4); } rides.stop(); setZone(zoneAt(hero.position.x)); save(); paused = false; showShelf(); });
+    click($('.o'), e => { me.solo = me.solo ? 0 : 1; touch(); sound.pop(); if (me.solo) pals.close(); else pals.open(); e.target.textContent = me.solo ? 'Play with others: off' : 'Play with others: on'; }); if ($('.u')) click($('.u'), e => { pals.unhide(); sound.pop(); e.target.remove(); });
+    click($('.d'), () => { pals.close(); if (fly) { setZone(null); land(BARN.x, BARN.z, true); } if (rides.on && !rides.hop(false, true)) { rides.stop(); rides.reset(true); arriveAt(BARN.x, BARN.z + 4); } rides.stop(); setZone(zoneAt(hero.position.x)); save(); paused = false; showShelf(); });
   }
 
 let mapBase = null;
   function openMap() {
-    panel(`<h2 class="ui-title em-mt">My map</h2><div class="em-mapw"><canvas class="em-mapc"></canvas></div><p class="em-hint">${zone ? `You are in **${ZONES[zone].name}**.`.replace(/\*\*(.+?)\*\*/, '<b>$1</b>') : 'Tap the map to plant a flag. Tap a flag to pick it up.'}</p>`, 'em-mapp');
+    panel(`<h2 class="ui-title em-mt">My map</h2><div class="em-mapw"><canvas class="em-mapc"></canvas></div>${[...pals.dots.keys()].some(u => pals.isPal(u)) ? '<div class="em-visit"></div>' : ''}<p class="em-hint">${zone ? `You are in **${ZONES[zone].name}**.`.replace(/\*\*(.+?)\*\*/, '<b>$1</b>') : 'Tap the map to plant a flag. Tap a flag to pick it up.'}</p>`, 'em-mapp');
+    { const w = $('.em-visit'); if (w) for (const u of pals.dots.keys()) if (pals.isPal(u)) { const b = document.createElement('button'); b.className = 'ui-btn small'; b.textContent = `Go to ${pals.nameOf(u)}`; click(b, () => visit(u)); w.append(b); } }
     // the map grows as you explore: only show the part you have seen
     let i0 = 99, i1 = 0, j0 = 99, j1 = 0; for (let j = 0; j < GZ; j++) for (let i = 0; i < GX; i++) if (seenAt(i, j)) { i0 = Math.min(i0, i); i1 = Math.max(i1, i); j0 = Math.min(j0, j); j1 = Math.max(j1, j); }
     i0 = Math.max(0, i0 - 2); j0 = Math.max(0, j0 - 2); i1 = Math.min(GX, i1 + 3); j1 = Math.min(GZ, j1 + 3); if (i1 <= i0) { i0 = 30; i1 = 40; j0 = 18; j1 = 26; }
@@ -490,6 +493,7 @@ let mapBase = null;
       x.textAlign = 'center'; x.lineJoin = 'round'; x.font = `800 ${15 * U}px Nunito, sans-serif`; const put = [];
       for (const p of PLACES) { if (!F['at-' + p.id] || (p.x > 1000 && p.mx === undefined)) continue; const t = p.name.replace(/^the /, ''), w = x.measureText(t).width / 2 + 5 * U, px = clamp(X(p.mx ?? p.x), w, W - w); let pz = clamp(Z(p.mz ?? p.z) - 12 * U, 18 * U, HH - 6 * U); for (let k = 0; k < 8 && put.some(q => Math.abs(q[0] - px) < q[2] + w && Math.abs(q[1] - pz) < 17 * U); k++) pz += 9 * U; put.push([px, pz, w]); x.lineWidth = 4 * U; x.strokeStyle = '#fff8e6'; x.strokeText(t, px, pz); x.fillStyle = p.mx !== undefined ? '#5a3fa0' : '#4a3020'; x.fillText(t, px, pz); }
       for (const [a, b] of me.flags) { const px = X(a), pz = Z(b), u = U * 0.6; x.lineWidth = 5 * u; x.strokeStyle = '#5a3a26'; x.beginPath(); x.moveTo(px, pz); x.lineTo(px, pz - 40 * u); x.stroke(); x.fillStyle = '#f0483e'; x.beginPath(); x.moveTo(px + 2 * u, pz - 42 * u); x.lineTo(px + 32 * u, pz - 31 * u); x.lineTo(px + 2 * u, pz - 20 * u); x.fill(); }
+      for (const [u, d] of pals.dots) if (!d.zone) { const f = pals.isPal(u); dot(d.x, d.z, swatch(COLORS[d.c]), f ? 8 : 5); if (f) { x.lineWidth = 4 * U; x.strokeStyle = '#fff'; x.fillStyle = '#c2410c'; const t = pals.nameOf(u); x.strokeText(t, X(d.x), Z(d.z) + 24 * U); x.fillText(t, X(d.x), Z(d.z) + 24 * U); } }
       const q = zone && PLACES.find(p => p.id === 'z' + zone), p = zone ? { x: q.mx ?? -112, z: q.mz ?? -34 } : hero.position, h = fly || zone ? 0 : hero.rotation.y, u = U * 0.62; x.save(); x.translate(X(p.x), Z(p.z)); x.rotate(Math.PI - h); x.fillStyle = swatch(COLORS[me.look.color]); x.strokeStyle = '#fff'; x.lineWidth = 6 * u; x.beginPath(); x.moveTo(0, -22 * u); x.lineTo(15 * u, 15 * u); x.lineTo(0, 7 * u); x.lineTo(-15 * u, 15 * u); x.closePath(); x.stroke(); x.fill(); x.restore();
     };
     draw(); const wrap = $('.em-mapw'); wrap.scrollLeft = (X(zone ? 0 : hero.position.x) / PR) - wrap.clientWidth / 2;
@@ -499,6 +503,24 @@ let mapBase = null;
       if (i >= 0) me.flags.splice(i, 1); else if (me.flags.length < 12) me.flags.push([Math.round(a / sx + ox), Math.round(d / sx + oz)]);
       sound.tok(); touch(); draw();
     });
+  }
+
+  // --- playing with others
+  // what everyone else needs to draw you: bits (sit, cheer, hold on, hidden), colour, and the ride you drive
+  const KIND = { car: 'car', bike: 'bike', sledge: 'sledge', boat: 'boat', whale: 'whale', subdeep: 'sub' };
+  function myState() {
+    const c = me.look.draw ? me.look.draw.c : me.look.color, a = acts.pose || {}, B = pals.S.board, r = rides.rail; if (fly) return { kind: 'balloon', o: world.balloon, f: 0, c }; if (B) return { kind: B.kind, o: (r && r.obj) || B.o, f: 0, c };
+    if (rides.on) return { kind: KIND[rides.on], o: rides.R[rides.on].obj, f: 0, c }; if (rides.air) return { kind: 'glider', o: rides.glider, f: 0, c };
+    return { kind: null, o: null, c, f: (a.sit ? 1 : 0) | (a.cheer || cheerT > 0 ? 2 : 0) | (a.hold || r ? 4 : 0) | (hero.visible ? 0 : 8) };
+  }
+  function openTalk() {
+    const n = pals.size; panel(`<div class="ui-kicker">Say something</div><div class="em-says">${SAY.map((q, i) => `<button data-i="${i}">${esc(q[0])}</button>`).join('')}</div><p class="em-hint">${n ? `<b>${n}</b> other explorer${n === 1 ? ' is' : 's are'} out there. Look for coloured dots on your map.` : 'Nobody else is out there just now.'}</p>`, 'em-talkp'); $$('.em-says button').forEach(b => click(b, () => { close(); pals.say(+b.dataset.i); }));
+  }
+  // Pip can take you to a saved friend, if you have been to that place before
+  async function visit(u) {
+    const d = pals.dots.get(u), name = pals.nameOf(u); if (!d || busy || moving() || fly || acts.on) { close(); toast('Hop off first.'); return; } close();
+    if (d.zone && !me.F['at-z' + d.zone]) { busy = true; await speak('pip', `${name} is in a place you have not found yet: **${ZONES[d.zone].name}**. Find the way, or hop in with somebody!`); busy = false; sayEl.innerHTML = ''; return; }
+    busy = true; await speak('pip', `Going to see **${name}**? Grab the rope!`); await dim(1); const p = pals.all.get(u)?.cur || d; setZone(zoneAt(p.x)); arriveAt(p.x, p.z); await dim(0); busy = false; save();
   }
 
   // --- balloon
@@ -556,9 +578,9 @@ let mapBase = null;
     setZone('source'); const x = ZONES.source.x; fly = null; burn = false; hud.classList.remove('flying'); world.balloon.userData.flame.visible = false; placeBalloon(x + 3, 36); arriveAt(x, 31); hero.rotation.y = facing = Math.PI; view.yaw = 0.2; await dim(0); busy = false; talker = null; save();
   }
   async function rescue(line) { const f = fly; if (!f || busy) return; f.stop = 1; busy = true; await speak('pip', line); await home(); }
-  async function callPip() { if (busy || paused || rides.air) return; busy = true; if (fly) fly.stop = 1; setNear(null); await speak('pip', zone ? 'You called? How did you get in **here**? Never mind. Grab the rope.' : me.F.fixed ? "You called? Grab the rope. I'll tow you and the balloon home." : "You called? Hop on. I'll take you home."); await home(); }
+  async function callPip() { if (busy || paused || rides.air) return; if (pals.with) pals.leave(); busy = true; if (fly) fly.stop = 1; setNear(null); await speak('pip', zone ? 'You called? How did you get in **here**? Never mind. Grab the rope.' : me.F.fixed ? "You called? Grab the rope. I'll tow you and the balloon home." : "You called? Hop on. I'll take you home."); await home(); }
   async function home() {
-    await dim(1); if (!alive || !me) return; rides.stop(); seated = false; me.F.trainUp = 0; me.F.pumpAt = 'town'; for (const id in rides.R) { const r = rides.R[id]; if (id !== 'car' || me.F.car_ok) rides.park(r, ...r.D.home(me.F)); } setZone(null); rideHud(null);
+    await dim(1); if (!alive || !me) return; rides.stop(); if (pals.with) pals.leave(); pals.S.board = null; seated = false; me.F.trainUp = 0; me.F.pumpAt = 'town'; for (const id in rides.R) { const r = rides.R[id]; if (id !== 'car' || me.F.car_ok) rides.park(r, ...r.D.home(me.F)); } setZone(null); rideHud(null);
     if (me.F.fixed) land(BARN.x, BARN.z, true); else hero.position.set(2.5, ground(2.5, 9.5), 9.5);
     view.at.copy(hero.position).y += 1.4; busy = false; talker = null; goal = null; fadeEl.classList.remove('on'); save();
   }
@@ -570,13 +592,13 @@ let mapBase = null;
   }
 
   // --- walking
-  const cool = (x, z) => !hotSand(x, z) || Math.hypot(rides.R.car.x - x, rides.R.car.z - z) < 13; // hot sand: stay by the car
+  const cool = (x, z) => !hotSand(x, z) || pals.car(x, z) || Math.hypot(rides.R.car.x - x, rides.R.car.z - z) < 13; // hot sand: stay by the car
   let ouch = 0; const free = (x, z) => { if (!canStand(x, z)) return false; if (zone || cool(x, z) || !cool(hero.position.x, hero.position.z)) return true; if (T > ouch) { ouch = T + 5; toast(me.F.car_ok ? '**Ow! Hot sand!** Stay close to the car.' : '**Ow! Hot, hot, hot!** You can\'t walk on this. You need some **wheels**.'); sound.squelch(); } return false; };
   function stepWalk(dt) {
     const p = hero.position; let dx = 0, dz = 0;
     if (!busy) {
       const kx = (held.has('ArrowRight') || held.has('d') ? 1 : 0) - (held.has('ArrowLeft') || held.has('a') ? 1 : 0), kz = (held.has('ArrowDown') || held.has('s') ? 1 : 0) - (held.has('ArrowUp') || held.has('w') ? 1 : 0);
-      if (kx || kz) { goal = null; const l = Math.hypot(kx, kz), c = Math.cos(view.yaw), s = Math.sin(view.yaw); dx = (kx * c + kz * s) / l; dz = (-kx * s + kz * c) / l; if (T - view.touched > 1.2) view.yaw -= kx * dt * 0.7; }
+      if (kx || kz) { goal = null; pals.unfollow(); const l = Math.hypot(kx, kz), c = Math.cos(view.yaw), s = Math.sin(view.yaw); dx = (kx * c + kz * s) / l; dz = (-kx * s + kz * c) / l; if (T - view.touched > 1.2) view.yaw -= kx * dt * 0.7; }
       else if (goal) {
         if (goal.thing) { goal.x = goal.thing.x; goal.z = goal.thing.z; }
         dx = goal.x - p.x; dz = goal.z - p.z; const d = Math.hypot(dx, dz), stop = goal.thing ? Math.max(1.6, goal.thing.r * 0.72) : 0.25;
@@ -619,7 +641,7 @@ async function found(t) { busy = true; goal = null; setNear(null); await gain(t)
   canvas.addEventListener('pointerdown', e => { if (sk) { if (skP !== null) return; skP = e.pointerId; try { canvas.setPointerCapture(skP); } catch (x) { /* */ } return sk.down(e); } ptr.set(e.pointerId, e); try { canvas.setPointerCapture(e.pointerId); } catch (x) { /* */ } if (mode === 'play' && (rides?.on || rides?.air) && !finger) setFinger(e); if (ptr.size === 1) drag = { x: e.clientX, y: e.clientY, far: 0, t: performance.now() }; else { drag = null; pinch = 0; } });
   canvas.addEventListener('pointermove', e => {
     if (sk) { if (e.pointerId === skP) for (const q of (e.getCoalescedEvents ? e.getCoalescedEvents() : [])) sk.move(q); if (e.pointerId === skP) sk.move(e); return; }
-    const o = ptr.get(e.pointerId); if (!o) return; const dx = e.clientX - o.clientX, dy = e.clientY - o.clientY; ptr.set(e.pointerId, e); if (finger && finger.id === e.pointerId) { setFinger(e); return; } if (rides && moving()) return;
+    const o = ptr.get(e.pointerId); if (!o) return; const dx = e.clientX - o.clientX, dy = e.clientY - o.clientY; ptr.set(e.pointerId, e); if (finger && finger.id === e.pointerId) { setFinger(e); return; } if (rides && moving() && !pals.with) return;
     if (mode === 'maker' || mode === 'shelf') { spin += dx * 0.012; return; }
     if (ptr.size === 2) { const [a, b] = [...ptr.values()], d = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY); if (pinch) view.dist = clamp(view.dist * pinch / d, 6, 26); pinch = d; return; }
     if (drag) { drag.far += Math.hypot(dx, dy); if (drag.far > 9) { view.yaw -= dx * 0.0065; view.pitch = clamp(view.pitch + dy * 0.004, 0.12, 1.2); view.touched = T; } }
@@ -630,8 +652,8 @@ async function found(t) { busy = true; goal = null; setNear(null); await gain(t)
   canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up);
   canvas.addEventListener('wheel', e => { e.preventDefault(); view.dist = clamp(view.dist * (1 + e.deltaY * 0.001), 6, 26); }, { passive: false });
   function tapAt(cx, cy) {
-    if (busy && !sayEl.innerHTML) return; if (busy) { answer && answer('Enter'); return; } if (fly || paused || moving()) return;
-    const b = canvas.getBoundingClientRect(), W = b.width, H = b.height, sx = cx - b.left, sy = cy - b.top;
+    if (busy && !sayEl.innerHTML) return; if (busy) { answer && answer('Enter'); return; } if (paused) return;
+    const b = canvas.getBoundingClientRect(), W = b.width, H = b.height, sx = cx - b.left, sy = cy - b.top; { const q = pals.hit(sx, sy, W, H); if (q) { sound.pop(); pals.menu(q); return; } } pals.menu(null); if (fly || moving()) return; pals.unfollow();
     let hit = null, hd = 58; for (const t of world.things) { if (gone(t)) continue; v3.set(t.x, t.y + 1.2, t.z); if (v3.distanceTo(cam.position) > 60) continue; v3.project(cam); if (v3.z > 1) continue; const d = Math.hypot((v3.x + 1) / 2 * W - sx, (1 - v3.y) / 2 * H - sy); if (d < Math.min(hd, t.prop ? 34 : 58)) { hd = d; hit = t; } }
     v2.set(sx / W * 2 - 1, 1 - sy / H * 2); ray.setFromCamera(v2, cam); const q = ray.intersectObjects(zone ? world.zones[zone].floors : world.land.children, false)[0];
     if (!hit && !q) return; stuck = 0; goal = hit ? { x: hit.x, z: hit.z, thing: hit } : { x: q.point.x, z: q.point.z };
@@ -645,7 +667,7 @@ async function found(t) { busy = true; goal = null; setNear(null); await gain(t)
     if (ui.innerHTML) { if (e.key === 'Escape' && $('.em-x')) close(); return; }
     if (answer) { answer(k); return; }
     if (btns) { const i = k === ' ' ? 0 : k === 'Enter' || k === 'e' ? $('.em-act', hud).children.length - 1 : +k - 1; if (i >= 0 && i < $('.em-act', hud).children.length) btns(i); return; }
-    if (busy) return; if (k === 'b') return openBag();
+    if (busy) return; if (k === 'b') return openBag(); if (k === 't' && pals.on) return openTalk(); if (k === 'r' && pals.S.lift) return pals.hopIn(pals.S.lift); if (pals.with && (k === 'e' || k === 'Enter')) return pals.hopOff();
     if (k === 'Escape' || k === 'p') return openPause(); if (k === 'm') return openMap(); if (k === 'j') return openBook();
     if (!fly && !moving() && (k === ' ' || k === 'Enter' || k === 'e')) { if (near) use(near); return; }
     if (rides.on) { if (k === ' ') { rides.jump(); return; } if (k === 'e' || k === 'Enter') { rides.hop(); return; } }
@@ -671,10 +693,10 @@ async function found(t) { busy = true; goal = null; setNear(null); await gain(t)
   function tick(dt) {
     world.eye = hero.position; life.tick(dt); const place = zone ? world.zones[zone].group : world.main; for (const f of place.userData.live || []) f(T, dt); if (!zone || zone === 'sunken') rides.idle(T);
     for (let i = tweens.length - 1; i >= 0; i--) { const w = tweens[i]; w.t = Math.min(1, w.t + dt / w.sec); w.f(w.t); if (w.t >= 1) { tweens.splice(i, 1); w.ok(); } }
-    const was = moving(); if (fly && !fly.stop) stepFly(dt); if (!fly && !(was && busy && !rides.rail)) rides.step(dt); acts.step(dt); if (!fly && !was && !moving() && !acts.on) stepWalk(dt); if (fly && !fly.stop && was) rides.stop();
+    pals.tick(dt); const was = moving(); if (fly && !fly.stop) stepFly(dt); if (!fly && !(was && busy && !rides.rail)) rides.step(dt); acts.step(dt); if (!fly && !was && !moving() && !acts.on) stepWalk(dt); if (fly && !fly.stop && was) rides.stop();
     if (rides.on === 'car') { const g = $('.em-petrol i', hud); if (g) { g.style.width = me.F.petrolLeft * 100 + '%'; g.classList.toggle('low', me.F.petrolLeft < 0.25); } }
     cheerT = Math.max(0, cheerT - dt); talking = Math.max(0, talking - dt); shake = Math.max(0, shake - dt);
-    if (acts.pose || acts.on) posePerson(hero, T, acts.pose || {}); else if (!fly && !was) posePerson(hero, T, { speed, cheer: Math.min(1, cheerT * 2) }); else posePerson(hero, T, { sit: rides.on && rides.on !== 'subdeep' ? 1 : 0, cheer: rides.air || rides.rail?.o.hang ? 1 : 0 });
+    const mood = pals.pose(); if (acts.pose || acts.on) posePerson(hero, T, acts.pose || {}); else if (!fly && !was) posePerson(hero, T, { speed, cheer: mood === 'cheer' ? 1 : Math.min(1, cheerT * 2), talk: mood === 'wave' ? 1 : 0 }); else posePerson(hero, T, { sit: (rides.on && rides.on !== 'subdeep') || (pals.with && pals.S.sit) ? 1 : 0, talk: mood === 'wave' ? 1 : 0, cheer: mood === 'cheer' || rides.air || rides.rail?.o.hang ? 1 : 0 });
     for (const id in world.people) { const g = world.people[id], u = g.userData, wx = g.position.x + (u.ox || 0), d = Math.hypot(wx - hero.position.x, g.position.z - hero.position.z); if (d > 90) { if (d > 1000) continue; if (g.visible && !u.far) { u.far = 1; g.visible = false; } continue; } if (u.far) { u.far = 0; g.visible = !PEOPLE[id].if || !!PEOPLE[id].if(me.F); } if (!g.visible || d > 55) continue; u.wait = d < 3.2 || g === talker; const gait = u.wait ? 0 : u.go || 0; if (d > 9) u.hi = 0; else if (d < 6.5 && !u.hi && !u.busy) { u.hi = 1; u.wave = T + 1.5; } const to = u.busy || gait ? u.home : d < 7 && !fly ? Math.atan2(hero.position.x - wx, hero.position.z - g.position.z) : u.home; g.rotation.y = lerpA(g.rotation.y, to, dt * 4); posePerson(g, T, { speed: gait, cheer: u.busy ? 1 : 0, off: PEOPLE[id].x, talk: (g === talker && talking > 0) || u.wave > T ? 1 : 0 }); }
     if (filling) { flat = Math.min(1, flat + dt / 2.6); world.balloon.userData.setFull(flat); if (flat >= 1) { const f = filling; filling = null; f(); } }
     if (marker.userData.t > 0) { marker.userData.t -= dt * 1.4; const s = Math.max(0.01, marker.userData.t); marker.visible = true; marker.scale.set(1.5 - s * 0.6, 1, 1.5 - s * 0.6); marker.material.opacity = Math.min(1, s * 1.6); } else marker.visible = false;
@@ -705,20 +727,22 @@ async function found(t) { busy = true; goal = null; setNear(null); await gain(t)
       marker = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.09, 8, 24).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true })); marker.userData.t = 0; scene.add(marker);
       world = w;
       rides = makeRides({ scene, world, view, held, get me() { return me; }, get F() { return me.F; }, get hero() { return hero; }, get T() { return T; }, get finger() { return finger; }, toast, touch, shake: v => { shake = Math.max(shake, v); }, fade: on => fadeEl.classList.toggle('on', on), hud: id => rideHud(id), landed, leap, empty: noPetrol, lost: async line => { if (busy) return; busy = true; await speak('pip', line); await home(); } });
-      acts = makeActs({ scene, world, rides, view, sound, tween, toast, touch, buttons, rest, look, dim, puff: rides.puff, say: (...a) => G.say(...a), ask: (...a) => G.ask(...a), shake: v => { shake = Math.max(shake, v); }, cheer: () => G.cheer(), peep: v => { peeping = v; root.classList.toggle('peep', !!v); if (v) view.peepT = 0; }, get me() { return me; }, get F() { return me.F; }, get hero() { return hero; }, get T() { return T; }, get zone() { return zone; }, get busy() { return busy; } });
-      life = makeLife({ scene, cam, world, Q, sun, hemi, sound, toast, view, spotted, people: PEOPLE, puff: rides.puff, get me() { return me; }, get F() { return me.F; }, get hero() { return hero; }, get zone() { return zone; }, get T() { return T; }, get riding() { return !!rides.on; }, get high() { return !!(fly || rides.air || rides.rail); }, get wants() { return goal && goal.thing; }, get dimmed() { return fadeEl.classList.contains('on'); } });
+      pals = makePals({ scene, cam, world, rides, view, sound, toast, tween, touch, refresh, root, hud, low: Q.shadow <= 1024, dim, setZone, leap, puff: rides.puff, rideHud, cheer: () => G.cheer(), pages: () => me.F.done || (pageCount(me.F) === 7), goTo: (x, z) => { if (x === null) { goal = null; return; } goal = { x, z }; stuck = 0; }, bring: async (x, z) => { busy = true; await dim(1); setZone(zoneAt(x)); arriveAt(x, z); await dim(0); busy = false; save(); }, lost: async line => { if (busy) return; busy = true; await speak('pip', line); await home(); }, mine: myState, moving: () => !!(fly || moving() || acts.on), get me() { return me; }, get hero() { return hero; }, get zone() { return zone; }, get T() { return T; }, get busy() { return busy; } });
+      acts = makeActs({ scene, get pals() { return pals; }, world, rides, view, sound, tween, toast, touch, buttons, rest, look, dim, puff: rides.puff, say: (...a) => G.say(...a), ask: (...a) => G.ask(...a), shake: v => { shake = Math.max(shake, v); }, cheer: () => G.cheer(), peep: v => { peeping = v; root.classList.toggle('peep', !!v); if (v) view.peepT = 0; }, get me() { return me; }, get F() { return me.F; }, get hero() { return hero; }, get T() { return T; }, get zone() { return zone; }, get busy() { return busy; } });
+      life = makeLife({ shared: () => pals.clock(), scene, cam, world, Q, sun, hemi, sound, toast, view, spotted, people: PEOPLE, puff: rides.puff, get me() { return me; }, get F() { return me.F; }, get hero() { return hero; }, get zone() { return zone; }, get T() { return T; }, get riding() { return !!rides.on; }, get high() { return !!(fly || rides.air || rides.rail); }, get wants() { return goal && goal.thing; }, get dimmed() { return fadeEl.classList.contains('on'); } });
       if (waiting) { const e = waiting; waiting = null; startPlay(e); }
     } catch (e) { console.error(e); ui.innerHTML = '<div class="ui-overlay"><div class="ui-panel"><h2 class="ui-title">Something went wrong</h2><p class="ui-sub">Go back to the menu and try again.</p></div></div>'; }
   })();
-  if (PARAMS.has('eotm')) window.__eotm = { THREE, scene, cam, rcam, view, renderer, get me() { return me; }, get sk() { return sk; }, get hero() { return hero; }, get world() { return world; }, get fly() { return fly; }, get busy() { return busy; }, get goal() { return goal; }, get near() { return near && near.id; }, get rides() { return rides; }, get zone() { return zone; }, get life() { return life; }, get acts() { return acts; }, openBag, setZone, refresh, G, hotSand, moving, setBurn: v => { burn = v; }, go: (x, z) => { goal = { x, z }; stuck = 0; }, tp: (x, z) => { const q = zoneAt(x); if (q !== zone) setZone(q); hero.position.set(x, ground(x, z), z); view.at.copy(hero.position); }, tick, startPlay, ground, canStand };
+  if (PARAMS.has('eotm')) window.__eotm = { THREE, scene, cam, rcam, view, renderer, get me() { return me; }, get sk() { return sk; }, get hero() { return hero; }, get world() { return world; }, get fly() { return fly; }, get busy() { return busy; }, get goal() { return goal; }, get near() { return near && near.id; }, get rides() { return rides; }, get zone() { return zone; }, get life() { return life; }, get acts() { return acts; }, get pals() { return pals; }, openTalk, openBag, setZone, refresh, G, hotSand, moving, setBurn: v => { burn = v; }, go: (x, z) => { goal = { x, z }; stuck = 0; }, tp: (x, z) => { const q = zoneAt(x); if (q !== zone) setZone(q); hero.position.set(x, ground(x, z), z); view.at.copy(hero.position); }, tick, startPlay, ground, canStand };
 
   return () => {
-    save(); shut(); alive = false; cancelAnimationFrame(raf); ro.disconnect(); music.pause(); music.src = '';
+    save(); shut(); pals?.dispose(); alive = false; cancelAnimationFrame(raf); ro.disconnect(); music.pause(); music.src = '';
     removeEventListener('keydown', onKey); removeEventListener('keyup', onKey); removeEventListener('blur', blur); document.removeEventListener('visibilitychange', onHide);
     for (const s of [scene, room]) s.traverse(o => { if (o.geometry) o.geometry.dispose(); }); renderer.dispose(); renderer.forceContextLoss(); css.remove();
   };
 }
 const ICON = {
+  chat: '<svg class="ic" viewBox="0 0 24 24"><path d="M4 5.500h16a1.500 1.500 0 0 1 1.500 1.500v8.500A1.500 1.500 0 0 1 20 17h-8l-5 4v-4H4a1.500 1.500 0 0 1-1.500-1.500V7A1.500 1.500 0 0 1 4 5.500z"/><path d="M8 11.300h.01M12 11.300h.01M16 11.300h.01"/></svg>',
   bag: '<svg class="ic" viewBox="0 0 24 24"><path d="M5 10.500a7 7 0 0 1 14 0V19a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2z"/><path d="M9 4.200V3.500A1.500 1.500 0 0 1 10.500 2h3A1.500 1.500 0 0 1 15 3.500v.7M8 21v-5.500h8V21M9 10.500h6"/></svg>',
   pencil: '<svg class="ic" viewBox="0 0 24 24"><path d="M4 20l1.500-5L16 4.500l3.500 3.500L9 18.500z"/></svg>',
   map: '<svg class="ic" viewBox="0 0 24 24"><path d="M3.5 6.5 9 4l6 2.5L20.5 4v13.5L15 20l-6-2.5L3.5 20z"/><path d="M9 4v13.5M15 6.5V20"/></svg>',

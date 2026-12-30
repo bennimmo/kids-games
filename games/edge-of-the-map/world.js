@@ -114,7 +114,7 @@ export function treasureModel(t) {
 }
 
 // places to keep empty: where you arrive, park and dig
-const KEEP = [[2.5, 9.5, 2.5], [47, 6.5, 3], [52, 9, 4], [-211, 18, 3], [58.4, -34, 3], [-104, -17, 3], [-281.5, 8.6, 3], [-256, 8.6, 3], [101.5, -109, 3], [-101, 21, 5], [-9.4, -11.6, 3], [4, -108, 5], [0, 12, 3], [2003, 6, 5], [4002, 36, 5], [5997, 29, 6], [8000, 18, 5], [10001, 33, 6], [10000, -22, 4]];
+const KEEP = [[-29, -28, 6], [2.5, 9.5, 2.5], [47, 6.5, 3], [52, 9, 4], [-211, 18, 3], [58.4, -34, 3], [-104, -17, 3], [-281.5, 8.6, 3], [-256, 8.6, 3], [101.5, -109, 3], [-101, 21, 5], [-9.4, -11.6, 3], [4, -108, 5], [0, 12, 3], [2003, 6, 5], [4002, 36, 5], [5997, 29, 6], [8000, 18, 5], [10001, 33, 6], [10000, -22, 4]];
 // ---------------------------------------------------------------- helpers, used outdoors and in the zones
 // A kit puts things in one group. ox = where the zone starts (0 outdoors).
 export function kit(W, group, ox = 0) {
@@ -204,6 +204,9 @@ export async function buildWorld(scene, Q, progress = () => {}) {
   add('town', M.stall(0x2fbf71, [0xf0483e, 0xffd23f, 0x9bd136, 0xff8f2b, 0xa45be0, 0xf0483e, 0xffd23f, 0x9bd136, 0xff8f2b]), -12.2, -6.6, { ry: 1.1, r: 1.6 });
   const lamps = [[-4.6, 12.8], [-13.4, 3.4], [13, 4.2], [5.4, -12.4], [-12, -10.4], [4.2, 26]]; for (const [x, z] of lamps) add('town', M.lamp(), x, z, { r: 0.35 });
   const G2 = (x, z) => ground(x, z) + 2.95, str = (a, b) => add('town', M.bunting(a[0], G2(...a), a[1], b[0], G2(...b), b[1]), 0, 0, { y: 0 }); str(lamps[0], lamps[1]); str(lamps[1], lamps[4]); str(lamps[2], lamps[3]);
+  // the two hand stones: pals.js watches for two explorers standing on them
+  W.pads = [[-32, -28], [-26, -28]]; for (const [x, z] of W.pads) add('town', join(lathe([[1.3, -0.3], [1.35, 0.06], [1.15, 0.14], [0.1, 0.15]], 0x8d86b8, { seg: 20, lump: 0.04 }), put(ball(0.34, 0.05, 0.4, 0xffd23f, { seg: 12 }), 0, 0.14, 0), [-0.3, -0.1, 0.1, 0.3].map(a => put(ball(0.085, 0.05, 0.26, 0xffd23f, { seg: 8 }), a * 1.05, 0.14, 0.52 - Math.abs(a) * 0.35)), put(ball(0.24, 0.05, 0.09, 0xffd23f, { seg: 8 }), 0.42, 0.14, 0.02, { ry: 0.6 })), x, z);
+  add('town', join([-1, 1].map(s => put(box(0.8, 3.4, 0.8, 0x9a93c4, { round: 0.2, lump: 0.1 }), s * 1.3, -0.2, 0, { rz: s * 0.05 })), put(box(4, 0.8, 1, 0x8d86b8, { round: 0.22, lump: 0.1, seg: 5 }), 0, 3, 0), put(ball(0.42, 0.42, 0.14, 0xffd23f, { seg: 14 }), 0, 3.4, 0.48)), -29, -31.5, { r: 1.7 }); thing('stones', -29, -31, 'Read the old stone', { r: 3.2, lines: ['"**Two** hands to wake us. One is no good at all."', 'There are two round stones on the ground. You can only stand on **one** at a time.'] });
   for (const [x, z, ry] of [[0.4, -8, 0], [-8.8, 2.6, 1.4], [-3, 26, 1.4]]) { add('town', M.bench(), x, z, { ry, r: 0.9 }); thing('rest', x, z, 'Sit down', { r: 2.6, prop: 1, ry, act: 'bench' }); }
   for (const [x, z] of [[12.8, -14.6], [13.6, -13.8], [30.5, 13], [43.8, 17], [6.6, 11.9]]) add('town', M.barrel(), x, z, { r: 0.6 });
   for (const [x, z, ry] of [[-14.4, -4.6, 0.3], [-14.9, -5.7, 1], [27, -26, 0.5], [38, 17.5, 0.2]]) add('town', M.crate(), x, z, { ry, r: 0.6 });

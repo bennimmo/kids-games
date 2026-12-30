@@ -216,3 +216,27 @@
 .em-act.many:not(.chimes) .ui-btn:not(.primary) { background: #3d4460; color: #fff; }
 .em-bagg, .em-tankrow { width: 100%; box-sizing: border-box; }
 @media (max-height: 480px) { .em-bagg { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); } .em-bagg img, .em-bagg i, .em-pgcell svg { max-width: 82px; } .em-bagp h3 { margin: 6px 2px; } }
+
+/* playing with others */
+.em-tags { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.em-tag { position: absolute; left: 0; top: 0; display: flex; flex-direction: column; align-items: center; gap: 4px; will-change: transform; }
+.em-tag b { padding: 2px 10px; border-radius: 99px; background: rgba(16, 18, 38, .62); color: #fff; font-size: 14px; font-weight: 800; white-space: nowrap; }
+.em-tag.pal b { background: #ffb52b; color: #3a2408; }
+.em-tag q { quotes: none; display: none; padding: 7px 14px; border-radius: 16px; background: #fff8e8; color: #33241c; font-size: 18px; font-weight: 800; white-space: nowrap; box-shadow: 0 8px 18px -8px rgba(0, 0, 0, .5); }
+.em-tag q.on { display: block; animation: ui-in .2s both; }
+.em-chat { position: absolute; top: 142px; left: 14px; display: none; }
+.em-chat.on { display: grid; }
+.riding .em-chat { top: 78px; } .flying .em-chat { top: 186px; }
+.em-chat i { position: absolute; top: -6px; right: -6px; min-width: 24px; height: 24px; box-sizing: border-box; padding: 0 5px; border-radius: 99px; background: #2fbf71; color: #fff; font: 900 14px/24px var(--font); text-align: center; }
+.em-chat i:empty { display: none; }
+.em-in { position: absolute; left: 50%; bottom: calc(max(26px, env(safe-area-inset-bottom)) + 74px); transform: translateX(-50%); max-width: 92vw; white-space: nowrap; font-size: 20px; display: none; }
+.em-in.on { display: block; }
+.em-pal { position: absolute; left: 50%; bottom: calc(max(26px, env(safe-area-inset-bottom)) + 74px); transform: translateX(-50%); width: max-content; max-width: calc(100vw - 24px); box-sizing: border-box; padding: 12px 14px 14px; border-radius: 22px; background: rgba(28, 24, 48, .9); color: #fff; text-align: center; pointer-events: auto; z-index: 4; }
+.em-pal > b { font-size: 20px; font-weight: 900; }
+.em-pal > div { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 10px; }
+.em-pal .ui-btn { height: 48px; padding: 0 16px; font-size: 17px; }
+.em-says { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; width: 100%; max-height: min(56vh, 460px); overflow-y: auto; }
+.em-says button { min-height: 50px; padding: 6px 10px; border: 0; border-radius: 15px; background: var(--ui-card); color: var(--ui-text); font: 800 17px/1.2 var(--font); cursor: pointer; }
+.em-says button:active { background: var(--accent); color: #3a2408; }
+.em-visit { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+@media (max-height: 480px) { .em-in, .em-pal { bottom: 78px; } .em-says { grid-template-columns: repeat(4, 1fr); } .em-says button { min-height: 42px; font-size: 15px; } .riding .em-in { bottom: 14px; } }

@@ -7,6 +7,7 @@ import { BALLS, KICK } from './props.js';
 import { ROAM } from './folk.js';
 
 export const DAY = 540; // seconds from one sunrise to the next
+const slotR = n => { const s = Math.sin(n * 127.1 + 11.7) * 43758.5453; return s - Math.floor(s); };
 const step12 = t => Math.floor(t * 12) / 12, lerpA = (a, b, t) => { const d = ((b - a + Math.PI) % 6.2832 + 6.2832) % 6.2832 - Math.PI; return a + d * Math.min(1, t); };
 // time of day: [when, sky, light from above, light from below, how much, sun colour, how much]. 0 = sunrise, 0.6 = sunset, 0.7 to 0.92 = night
 const C = c => new THREE.Color(c), KEYS = [
@@ -62,7 +63,7 @@ export function makeLife(X) { // X: scene, cam, world, Q, sun, hemi, sound, toas
   function setDrift(k) { dk = k; if (!k) { ig.instanceCount = 0; return; } const [n, b, v, s, w, sp, a, c, bl] = DR[k]; ig.instanceCount = Math.round(N * n); U.box.value.set(...b); vel.set(...v); offs.set(0, 0, 0); U.size.value.set(...s); U.wob.value = w; U.spin.value = sp; U.ca.value.set(a); U.cb.value.set(c); U.blink.value = bl || 0; }
 
   // ---------------------------------------------------------------- weather
-  const next = () => { const F = X.me.F, q = Math.random(), wet = F.done ? 0.3 : 0.17; S.k = 0; if (S.kind !== 'clear') { if (S.kind === 'rain' && S.night < 0.4) { bowT = 34; if (!X.zone && !inSands2()) X.toast('Look up! A **rainbow**!'); } S.kind = 'clear'; S.left = 30 + Math.random() * 45; return; } if (q < wet) { S.kind = 'rain'; S.left = F.done ? 55 : 28; } else if (q < 0.55) { S.kind = 'wind'; S.left = 40; } else if (q < 0.72) { S.kind = 'mist'; S.left = 45; } else { S.kind = 'clear'; S.left = 40; } };
+  const next = () => { const F = X.me.F, sh = X.shared(), slot = sh === null ? 0 : Math.floor(sh / 45); let q = Math.random(), wet = F.done ? 0.3 : 0.17; S.k = 0; if (sh !== null) { q = slotR(slot); wet = 0.24; if (slot % 2 && S.kind === 'clear') q = 1; } if (S.kind !== 'clear') { if (S.kind === 'rain' && S.night < 0.4) { bowT = 34; if (!X.zone && !inSands2()) X.toast('Look up! A **rainbow**!'); } S.kind = 'clear'; S.left = sh === null ? 30 + Math.random() * 45 : 45 - sh % 45 + 0.5; return; } if (q < wet) { S.kind = 'rain'; S.left = F.done ? 55 : 28; } else if (q < 0.55) { S.kind = 'wind'; S.left = 40; } else if (q < 0.72) { S.kind = 'mist'; S.left = 45; } else { S.kind = 'clear'; S.left = 40; } if (sh !== null) S.left = 45 - sh % 45 + 0.5; };
   const inSands2 = () => X.hero.position.x < -165;
   function local() { // what's falling just here?
     const p = X.hero.position, z = X.zone; if (z) return { mine: 'dust', sunken: 'bubbles', sky: S.night > 0.6 ? 'fireflies' : 'petals', moon: 'glints', source: 'glints' }[z];
@@ -73,7 +74,8 @@ export function makeLife(X) { // X: scene, cam, world, Q, sun, hemi, sound, toas
   const near = []; let nearT = 0, dropT = 0, birdT = 4;
 
   function light(dt) {
-    const z = X.zone, p = X.hero.position, me = X.me; S.clock = (S.clock + dt / DAY) % 1; me.clock = +S.clock.toFixed(4);
+    const z = X.zone, p = X.hero.position, me = X.me; S.clock = (S.clock + dt / DAY) % 1; S.age += dt; S.own -= dt;
+    { const sh = X.shared(); if (sh !== null && S.own < 0) { const to = (sh / DAY) % 1, d = ((to - S.clock) % 1 + 1) % 1; if (S.age < 12 && !S.met) { S.clock = to; S.left = Math.min(S.left, 1); } else if (d > 0.004 && d < 0.996) S.clock = (S.clock + Math.min(d, dt * 0.05)) % 1; S.met = 1; } } me.clock = +S.clock.toFixed(4);
     const t = S.clock; let i = 1; while (KEYS[i][0] < t) i++; const a = KEYS[i - 1], b = KEYS[i], u = (t - a[0]) / (b[0] - a[0]); S.night = smooth(0.62, 0.69, t) * smooth(0.97, 0.92, t);
     S.left -= dt; if (S.left < 0) next(); S.k = clamp(S.k + (S.left > 4 ? dt : -dt) / 4, 0, 1);
     const out = !z || z === 'sky', rain = !z && S.kind === 'rain' && !inSands2() ? S.k : 0; S.wet += ((rain ? 1 : 0) - S.wet) * Math.min(1, dt * 0.25); W.landMat.roughness = lerp(0.72, 0.42, S.wet);
@@ -196,8 +198,8 @@ export function makeLife(X) { // X: scene, cam, world, Q, sun, hemi, sound, toas
   Object.assign(S, {
     herds, balls, lod,
     zone(id) { if (id && !done.has(id)) { done.add(id); const g = W.zones[id].group, ox = ZONES[id].x; addHerds(id, g, ox); addBalls(id, g, ox); addGlows(g, g.userData.glows, id === 'sky' ? outGlow : inGlow); strollers(X.people); } setDrift(null); fadeV = 0; },
-    start() { S.clock = X.me.clock ?? 0.1; S.kind = 'clear'; S.k = 0; S.left = 45; S.mist = S.gloom = S.storm = S.wet = 0; bowT = bowK = 0; lod(); },
-    setClock(t) { S.clock = t; for (const id in W.people) { const s = W.people[id].userData.st; if (s) s.off = undefined; } },
+    start() { S.age = 0; S.own = 0; S.met = 0; S.clock = X.me.clock ?? 0.1; S.kind = 'clear'; S.k = 0; S.left = 45; S.mist = S.gloom = S.storm = S.wet = 0; bowT = bowK = 0; lod(); },
+    setClock(t) { S.clock = t; S.own = 240; for (const id in W.people) { const s = W.people[id].userData.st; if (s) s.off = undefined; } },
     weather(k) { S.kind = k; S.k = 1; S.left = 30; },
     tick(dt) { const T = T0 = X.T; light(dt); walkPeople(dt); animals(dt, T); kick(dt); if ((lodT -= dt) < 0) { lodT = 0.35; lod(); } if (!X.zone && (oldT -= dt) < 0) { oldT = 0.5; const p = X.hero.position; if (!X.high) for (const [id, x, z, R, f] of OLD) if (Math.hypot(p.x - x, p.z - z) < R && (!f || f(X.me.F))) X.spotted(id); } },
   });

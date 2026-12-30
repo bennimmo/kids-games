@@ -79,6 +79,47 @@
           }
         }
       },
+      "edge-of-the-map": {
+        "world": {
+          "$cell": {
+            ".read": "auth != null",
+            ".validate": "$cell.matches(/^([0-9]_[0-9]|mine|sunken|sky|moon|source)$/)",
+            "$uid": {
+              ".write": "auth != null && auth.uid === $uid",
+              "s": { ".validate": "newData.isString() && newData.val().matches(/^[-0-9.,]+$/) && newData.val().length <= 110" },
+              "t": { ".validate": "newData.isNumber() && newData.val() === now" },
+              "$other": { ".validate": false },
+              ".validate": "newData.hasChildren(['s', 't'])"
+            }
+          }
+        },
+        "here": {
+          ".read": "auth != null",
+            "$uid": {
+              ".write": "auth != null && auth.uid === $uid",
+              "s": { ".validate": "newData.isString() && newData.val().matches(/^[-0-9.,]+$/) && newData.val().length <= 30" },
+              "t": { ".validate": "newData.isNumber() && newData.val() === now" },
+              "$other": { ".validate": false },
+              ".validate": "newData.hasChildren(['s', 't'])"
+            }
+        },
+        "pub": {
+          "world": {
+            "$uid": {
+              ".read": "auth != null && (auth.uid === $uid || root.child('games/friends/allow/' + $uid + '/' + auth.uid).val() === true)",
+              "$pid": {
+                ".write": "auth != null && auth.uid === $uid && $pid === auth.uid + '_e'",
+                "n": { ".validate": "newData.isString() && newData.val().length <= 14" },
+                "l": { ".validate": "newData.isString() && newData.val().length <= 20000" },
+                "ok": { "$friend": { ".validate": "newData.val() === 1" } },
+                "$other": { ".validate": false }
+              }
+            }
+          },
+          "$other": { ".validate": false }
+        },
+        "$other": { ".validate": false }
+      },
       "$game": {
         ".validate": "$game.matches(/^(axie|sky-pilot|kits-karts|raffy-race|star-dash|tank-tantrum|paint|beautiful-bells|mountain-rush|choo-choo|balloon-pop|draw-a-road|junk-stack|apex-hunter)$/)",
         "pub": {

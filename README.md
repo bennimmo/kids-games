@@ -91,7 +91,9 @@ A 3D clay explorer story for ages 7 to 10. Players read everything themselves.
 - Real actions (`acts.js`): about 40 things to do for real, like the slide, swing, see-saw, helter-skelter, roundabout, cannon, fishing, snowballs and hammock. You climb in and out of every ride.
 - Bag (`bag.js`, button on the left or key B): things to use, things used, fuel left, treasures and catches (12 to fish up).
 - Files: `story.js` + `tale.js` (words and puzzles), `land.js` (ground shape and colours), `world.js` (outdoors), `zones.js`, `rides.js`, `more.js` (models), `explorer.js`, `clay.js` (clay look), `save.js` (also moves old saves onto the bigger map), `game.js`.
-- Not in yet: playing together.
+- **Playing together** (`pals.js` = seeing, riding, talking; `online.js` = the line): everyone who opens the game is in one world, with the same weather and time of day. Hop in a friend's car, boat, balloon, rocket and more: only the driver needs fuel. When the ride ends, everyone hops out. Tap a player to wave, follow or hide them. 16 ready-made phrases, no typing. The see-saw and the two hand stones need two people.
+- **Child safety**: strangers only ever send numbers (place, ride, phrase number, colour). The rules in `database.rules.json` block words, names and drawings. Strangers show as a made-up clay explorer with a made-up name (Brave Badger). Only friends who saved each other see the real name and drawing. "Play with others" can be switched off in Pause.
+- Needs the latest `database.rules.json` pasted into Firebase. Without it (or with no internet) you just play alone. Free Firebase limits: 100 players at once, 10 GB a month. Only nearby players are sent (about 9 KB a second with 40 people in one spot).
 - Testing: `?eotm=1` adds `window.__eotm`; `?eq=low|mid|high` fixes the quality. `__eotm.life.setClock(0.8)` = night, `__eotm.life.weather('rain')`.
 
 ### 🏎️ Apex Hunter (`games/apex-hunter/`)
